@@ -52,7 +52,20 @@ const MAEP_ART = new Map();
 const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const artFirst = (a) => String(a || '').split(/,|&|\/|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+/i)[0].trim();
-const artSame = (a, b) => { a = artNorm(a); b = artNorm(b); return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')); };
+/* Artists who released under other names; each group counts as the same artist, and the lookup tries every name. */
+const ART_ALIASES = [['john mellencamp', 'john cougar mellencamp', 'john cougar']];
+const artAliases = (a) => { const n = artNorm(a); const g = ART_ALIASES.find((x) => x.includes(n)); return g ? g.filter((x) => x !== n) : []; };
+const artSame = (a, b) => {
+  a = artNorm(a); b = artNorm(b);
+  if (!a || !b) return false;
+  if (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')) return true;
+  if (ART_ALIASES.some((g) => g.includes(a) && g.includes(b))) return true;
+  /* "John Mellencamp" vs "John Cougar Mellencamp": every word of the shorter name, in order, inside the longer one (two words or more). */
+  const [s, l] = a.length <= b.length ? [a.split(' '), b.split(' ')] : [b.split(' '), a.split(' ')];
+  if (s.length < 2) return false;
+  let i = 0; for (const w of l) if (w === s[i]) i++;
+  return i === s.length;
+};
 const artSize = (url) => new Promise((res) => {
   const im = new Image(); let done = false;
   const fin = (w) => { if (!done) { done = true; res(w); } };
@@ -943,6 +956,7 @@ class MAEasyPlayerCard extends HTMLElement {
         /* Some stations put "Artist - Title" in the title. */
         const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);
         if (m) tries.push([m[1], m[2]]);
+        artAliases(artFirst(artist)).forEach((al) => tries.push([al, title]));
         for (const [ar, ti] of tries) {
           for (const find of [artItunes, artMusicBrainz]) {
             let u = null; try { u = await find(ar, ti); } catch (e) { /* try the next source */ }
