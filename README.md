@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.9.1
+
+- **Album art fix.** If Music Assistant sends a plain grey "no cover" picture (YouTube Music's default disc), sends no picture at all, or the picture fails to load, the card now looks the song up the same way as Sharper album art and shows the real cover when the artist and title match. `min_art_width: 0` turns this off too.
+
 ## What's new in 2.9.0
 
 - **Sound (equalizer).** A new Sound button sits just left of the volume icon on Now Playing. It opens a small panel with an on/off switch, four presets (Flat, Bass boost, Vocals, Bright) and Bass / Mid / Treble sliders (±12 dB). It uses Music Assistant's own tone controls, so the settings are saved in Music Assistant per speaker and every screen (and the Music Assistant app) uses the same sound. For a sync group, the same settings go to each speaker in the group. Any other sound settings you've set up in Music Assistant are kept. The button is grey when the equalizer is off and lights up cyan when it's on. Needs `mass_queue`. Set `equalizer: false` to hide it.
@@ -192,7 +196,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.9.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.9.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 

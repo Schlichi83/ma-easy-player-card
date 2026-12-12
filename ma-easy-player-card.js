@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.9.0';
+const CCM_VERSION = '2.9.1';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -45,7 +45,9 @@ const I = {
 /* Sharper album art. Live radio (SiriusXM and others) often sends tiny thumbnails. When the art is narrower
    than min_art_width (default 400 px; 0 = off) and the song has an artist and title, look the song up on
    Apple's iTunes Search (no key), then MusicBrainz / Cover Art Archive, and show that copy instead.
-   Only used when the artist matches; otherwise the original art stays. Results are kept per song. */
+   Only used when the artist matches; otherwise the original art stays. Results are kept per song.
+   2.9.1: also used when there is no art, when it fails to load, or when it is a plain grey placeholder
+   (YouTube Music's "no cover" disc, which Music Assistant can pass along for every song). */
 const MAEP_ART = new Map();
 const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -56,6 +58,24 @@ const artSize = (url) => new Promise((res) => {
   const fin = (w) => { if (!done) { done = true; res(w); } };
   im.onload = () => fin(im.naturalWidth || 0); im.onerror = () => fin(-1);
   setTimeout(() => fin(-1), 8000); im.src = url;
+});
+/* Width of an image plus whether it is a plain grey placeholder (every sampled pixel grey). -1 = failed to load. */
+const artProbe = (url) => new Promise((res) => {
+  const im = new Image(); let done = false;
+  const fin = (w, grey) => { if (!done) { done = true; res({ w, grey: !!grey }); } };
+  im.onload = () => {
+    let grey = false;
+    try {
+      const c = document.createElement('canvas'); c.width = 24; c.height = 24;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0, 24, 24);
+      const d = x.getImageData(0, 0, 24, 24).data; let spread = 0;
+      for (let i = 0; i < d.length; i += 4) spread = Math.max(spread, Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]));
+      grey = spread <= 12;
+    } catch (e) { /* art from another site can't be read; treat it as real art */ }
+    fin(im.naturalWidth || 0, grey);
+  };
+  im.onerror = () => fin(-1, false);
+  setTimeout(() => fin(-1, false), 8000); im.src = url;
 });
 const artItunes = async (artist, title) => {
   const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=25&term=' + encodeURIComponent(artFirst(artist) + ' ' + artNorm(title)));
@@ -906,8 +926,8 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Return the sharper copy of this song's art if one was found; otherwise the original (and start a check). */
   _artFor(pic, title, artist) {
     const min = this._config.min_art_width == null ? 400 : Number(this._config.min_art_width) || 0;
-    if (!pic || !min || !title || !artist) return pic;
-    const key = pic + '|' + title + '|' + artist;
+    if (!min || !title || !artist) return pic;
+    const key = (pic || '') + '|' + title + '|' + artist;
     const c = MAEP_ART.get(key);
     if (c && c.url) return c.url;
     if (!c) { MAEP_ART.set(key, { busy: true }); this._checkArt(key, pic, title, artist, min); }
@@ -916,8 +936,9 @@ class MAEasyPlayerCard extends HTMLElement {
   async _checkArt(key, pic, title, artist, min) {
     let url = null;
     try {
-      const w = await artSize(new URL(pic, location.href).href);
-      if (w > 0 && w < min) {
+      const p = pic ? await artProbe(new URL(pic, location.href).href) : { w: -1, grey: false };
+      const w = p.w, bad = w <= 0 || p.grey;
+      if (bad || w < min) {
         let tries = [[artist, title]];
         /* Some stations put "Artist - Title" in the title. */
         const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);
@@ -925,11 +946,12 @@ class MAEasyPlayerCard extends HTMLElement {
         for (const [ar, ti] of tries) {
           for (const find of [artItunes, artMusicBrainz]) {
             let u = null; try { u = await find(ar, ti); } catch (e) { /* try the next source */ }
-            if (u && (await artSize(u)) > w) { url = u; break; }
+            if (u && (await artSize(u)) > (bad ? 0 : w)) { url = u; break; }
           }
           if (url) break;
         }
-        console.info('MA Easy Player: ' + (url ? 'sharper art used' : 'low-resolution art, no better copy found') + ' for "' + title + '" by ' + artist + ' (' + w + ' px)' + (url ? ' → ' + url : ''));
+        const why = !pic ? 'no art' : w <= 0 ? 'art failed to load' : p.grey ? 'grey placeholder art' : 'low-resolution art (' + w + ' px)';
+        console.info('MA Easy Player: ' + why + (url ? ', replaced' : ', no better copy found') + ' for "' + title + '" by ' + artist + (url ? ' → ' + url : ''));
       }
     } catch (e) { /* keep the original */ }
     MAEP_ART.set(key, url ? { url } : { none: true });
@@ -939,8 +961,8 @@ class MAEasyPlayerCard extends HTMLElement {
     const s = this._st(this._player), a = s && s.attributes;
     if (!a || a.media_title !== title || a.media_artist !== artist) return;
     const img = this.shadowRoot.querySelector('.art img');
-    if (img) { img.classList.add('artfade'); img.src = url; }
-    const mi = this.shadowRoot.querySelector('.miniart img'); if (mi) mi.src = url;
+    if (img) { img.classList.add('artfade'); img.src = url; } else if (this._view === 'now') this._renderView();
+    const mi = this.shadowRoot.querySelector('.miniart img'); if (mi) mi.src = url; else this._renderMini();
     this._applyWash();
     if (this._config.this_device) { this._tdMsKey = null; this._tdSession(); }
   }
