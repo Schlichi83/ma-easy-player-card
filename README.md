@@ -32,6 +32,11 @@ What that means for you:
 
 ---
 
+## What's new in 2.9.0
+
+- **Sound (equalizer).** A new Sound button sits just left of the volume icon on Now Playing. It opens a small panel with an on/off switch, four presets (Flat, Bass boost, Vocals, Bright) and Bass / Mid / Treble sliders (±12 dB). It uses Music Assistant's own tone controls, so the settings are saved in Music Assistant per speaker and every screen (and the Music Assistant app) uses the same sound. For a sync group, the same settings go to each speaker in the group. Any other sound settings you've set up in Music Assistant are kept. The button is grey when the equalizer is off and lights up cyan when it's on. Needs `mass_queue`. Set `equalizer: false` to hide it.
+- **This device:** the phone's lock screen and car Bluetooth displays now get the song's length and position, so they show the right running time.
+
 ## What's new in 2.8.1
 
 - Sharper art now prefers the song's original album over greatest-hits, live and soundtrack albums.
@@ -187,7 +192,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.8.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.9.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -297,6 +302,7 @@ include:
 | `lyrics_entity` | string | none | An `input_boolean` that turns lyrics on and off for every card that uses it (tablets, phones and TV views together). The Lyrics button toggles it. Without it, each screen remembers its own choice. |
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
+| `equalizer` | boolean | `true` | Shows the **Sound** button left of the volume icon (bass, mid, treble and presets from Music Assistant's tone controls). Needs `mass_queue`. Hidden on `display_only` views. |
 | `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |
 | `min_art_width` | number | `400` | Album art narrower than this (in pixels) is swapped for a sharper copy from iTunes or MusicBrainz / Cover Art Archive when the artist matches. Mainly helps SiriusXM and other live radio. `0` turns it off. |
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
@@ -345,6 +351,7 @@ Other things to know:
 - **Sync groups:** speakers that belong to a Music Assistant sync group are hidden individually and shown as the group. The card reads a group's speakers through Music Assistant Queue Actions (`mass_queue`). Without it, the card remembers a group's speakers in each browser, so after you change a group's speakers in Music Assistant, close and reopen the app (or clear that site's data) if the group shows an extra speaker.
 - Grouping only works between speakers Music Assistant itself can sync.
 - **Lyrics** depend on LRCLIB having the song. Live versions, remasters and less-known tracks sometimes have only plain lyrics, or none. Timing follows the position your speaker reports, so it can drift a little on some speakers and groups (see `lyrics_offset`).
+- **Sound (equalizer):** Music Assistant restarts the music for a second when sound settings change, so the card saves about a second after you stop moving a slider. When speakers play as a group, Music Assistant uses each speaker's sound settings only in Universal groups or when the speakers play over AirPlay, Squeezelite or Sendspin. Groups over other protocols (for example Chromecast or Sonos) play without them.
 - **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---

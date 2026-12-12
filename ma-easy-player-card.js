@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.8.1';
+const CCM_VERSION = '2.9.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -38,6 +38,7 @@ const I = {
   save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 13v8M14 17h8"/></svg>',
   queue: '<svg viewBox="0 0 24 24" fill="none" stroke="#8BE9FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
+  eq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 4v2.7M6 11.3V20M12 4v8.2M12 16.8V20M18 4v1.7M18 10.3V20"/><circle cx="6" cy="9" r="2.3"/><circle cx="12" cy="14.5" r="2.3"/><circle cx="18" cy="8" r="2.3"/></svg>',
   lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
 };
 
@@ -584,6 +585,15 @@ class MAEasyPlayerCard extends HTMLElement {
       }
     }
     try { ms.playbackState = s.state === 'playing' ? 'playing' : 'paused'; } catch (err) { /* ignore */ }
+    /* Song length and position for the phone's lock screen and a car's Bluetooth display (only sent when they change). */
+    const dur = +a.media_duration || 0;
+    if (dur > 0 && ms.setPositionState) {
+      const upd = a.media_position_updated_at ? Date.parse(a.media_position_updated_at) : Date.now();
+      let pos = (+a.media_position || 0) + (s.state === 'playing' ? Math.max(0, (Date.now() - upd) / 1000) : 0);
+      pos = Math.min(dur, Math.max(0, pos));
+      const pk = [dur, a.media_position, a.media_position_updated_at, s.state].join('|');
+      if (pk !== this._tdPosKey) { this._tdPosKey = pk; try { ms.setPositionState({ duration: dur, playbackRate: 1, position: pos }); } catch (err) { /* ignore */ } }
+    }
   }
 
   async _loadPlayers() {
@@ -979,7 +989,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="sq sm ${rep !== 'off' ? 'lit' : ''}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' ? '<i class="one">1</i>' : ''}</button>
           <button class="sq sm stopbtn" data-a="stop" aria-label="Stop">${I.stop}</button>
         </div>
-        <div class="volrow"><button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
+        <div class="volrow">${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
           <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="Volume down">−</button>
           <div class="volcol"><div class="vol" data-a="volset"><div class="volfill" style="width:${vol}%"></div></div></div>
           <button class="sq sm txt" data-a="vol" data-d="1" aria-label="Volume up">+</button>
@@ -1227,7 +1237,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -1236,6 +1246,7 @@ class MAEasyPlayerCard extends HTMLElement {
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
+    if (this._view === 'now') this._eqPeek();
     if (this._topSig !== this._topKey()) this._renderTop();
     if (spSig !== this._spSig) {
       this._spSig = spSig;
@@ -1454,6 +1465,121 @@ class MAEasyPlayerCard extends HTMLElement {
     } catch (e) { this._toast('Instant mix failed: ' + ((e && e.message) || e), true); }
   }
 
+  /* ---------------- Sound (equalizer) ----------------
+     equalizer (default true): a Sound button next to the mute icon opens a small panel with Music Assistant's
+     tone controls (bass / mid / treble) and a few presets. Settings are saved in Music Assistant per speaker
+     (config/players/dsp/get + save through mass_queue), so every screen and the MA app see the same sound.
+     For a sync group the same settings go to each of its speakers. Other DSP filters set up in MA are kept. */
+  _eqShow() { return this._config.equalizer !== false && !!this._mqEntry && !!this._player && !this._config.display_only; }
+  _eqTargets(P) {
+    const pid = this._entToPid && this._entToPid[P]; if (!pid) return [];
+    const mp = this._maPlayers && this._maPlayers[pid];
+    if (this._isGroupEnt(P) || (mp && mp.type === 'group')) {
+      const mem = (this._maBase && this._maBase[pid]) || (mp && ((mp.static_group_members && mp.static_group_members.length && mp.static_group_members) || mp.group_members)) || [];
+      if (mem.length) return mem.slice();
+    }
+    return [pid];
+  }
+  _eqPidName(pid) {
+    const e = this._pidToEnt && this._pidToEnt[pid];
+    if (e && this._st(e)) return this._name(e);
+    const mp = this._maPlayers && this._maPlayers[pid];
+    return (mp && (mp.display_name || mp.name)) || pid;
+  }
+  static _eqTone(cfg) { return ((cfg && cfg.filters) || []).find((f) => f && f.type === 'tone_control') || null; }
+  _eqLit() { const c = (this._eqCache || {})[this._player]; return !!(c && c.cfg && c.cfg.enabled); }
+  /* Read the current speaker's sound settings (once a minute at most), so the Sound icon lights up when they're on. */
+  _eqPeek(force) {
+    const P = this._player; if (!this._eqShow() || !P) return;
+    this._eqCache = this._eqCache || {}; this._eqBusy = this._eqBusy || {};
+    const c = this._eqCache[P];
+    if (this._eqBusy[P] || (!force && c && Date.now() - c.at < 60000)) return;
+    const t = this._eqTargets(P); if (!t.length) return;
+    this._eqBusy[P] = true;
+    return this._ma('config/players/dsp/get', { player_id: t[0] }).then((cfg) => { this._eqCache[P] = { cfg: cfg || null, at: Date.now() }; })
+      .catch(() => { this._eqCache[P] = { cfg: null, at: Date.now() }; })
+      .finally(() => { this._eqBusy[P] = false; this._onHass(); });
+  }
+  async _eqOpen() {
+    const P = this._player; if (!P) return;
+    if (!this._mqEntry) { this._toast('Sound settings need the Music Assistant Queue Actions integration', true); return; }
+    if (!this._entToPid || !this._entToPid[P]) await this._refreshReg();
+    if (this._isGroupEnt(P) && !(this._maBase && this._maBase[this._entToPid[P]])) await this._loadPlayers();
+    const targets = this._eqTargets(P);
+    if (!targets.length) { this._toast('Couldn’t find this speaker in Music Assistant', true); return; }
+    let cfg;
+    try { cfg = await this._ma('config/players/dsp/get', { player_id: targets[0] }); } catch (e) { this._toast('Couldn’t read the sound settings: ' + ((e && e.message) || e), true); return; }
+    const tone = MAEasyPlayerCard._eqTone(cfg) || {};
+    const clamp = (v) => Math.max(-12, Math.min(12, Math.round(Number(v) || 0)));
+    const st = { on: !!(cfg && cfg.enabled), bass: clamp(tone.bass_level), mid: clamp(tone.mid_level), treble: clamp(tone.treble_level) };
+    const others = ((cfg && cfg.filters) || []).filter((f) => f && f.type !== 'tone_control' && f.enabled !== false).length;
+    const mp = this._maPlayers && this._maPlayers[this._entToPid[P]];
+    const odd = (this._isGroupEnt(P) || (mp && mp.type === 'group')) && targets.length === 1 && targets[0] === this._entToPid[P];
+    const PRE = [['Flat', 0, 0, 0], ['Bass boost', 6, 0, 1], ['Vocals', -2, 4, 2], ['Bright', 0, 0, 5]];
+    const who = targets.length > 1 ? targets.map((x) => this._eqPidName(x)).join(' + ') : this._name(P);
+    const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+    const box = document.createElement('div'); box.className = 'ask eqask';
+    const db = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' dB';
+    const draw = () => {
+      const pre = PRE.findIndex(([, b, m, t]) => st.on && st.bass === b && st.mid === m && st.treble === t);
+      box.innerHTML = `<div class="askcard eqcard" role="dialog" aria-label="Sound">
+        <div class="eqhead"><div class="eqttl"><span class="askq">Sound</span><span class="eqwho">${esc(who)}</span></div>
+          <button type="button" class="eqtgl ${st.on ? 'on' : ''}" data-x="toggle" role="switch" aria-checked="${st.on}" aria-label="Equalizer ${st.on ? 'on' : 'off'}"><span>${st.on ? 'On' : 'Off'}</span><i></i></button></div>
+        ${odd ? '<span class="askhint">Music Assistant can’t change the sound of this kind of group. Pick one of its speakers instead.</span>' : ''}
+        <div class="row wrap eqpre">${PRE.map(([n], i) => `<button type="button" class="pill sm ${pre === i ? 'sel' : ''}" data-x="pre" data-i="${i}">${esc(n)}</button>`).join('')}</div>
+        <div class="eqsl ${st.on ? '' : 'off'}">${[['bass', 'Bass'], ['mid', 'Mid'], ['treble', 'Treble']].map(([k, l]) => `
+          <label class="eqrow"><span class="eqlbl">${l}</span><input type="range" min="-12" max="12" step="1" value="${st[k]}" data-k="${k}" aria-label="${l}"><span class="eqval">${db(st[k])}</span></label>`).join('')}</div>
+        <span class="askhint eqnote">${targets.length > 1 ? 'Applies to every speaker in this group. ' : ''}Saved in Music Assistant, so every screen uses it. Music may restart for a second after a change.${others ? ' Other sound settings set up in Music Assistant (' + others + ') are kept.' : ''}</span>
+        <div class="row askbtns"><button type="button" class="pill sm" data-x="pre" data-i="0">Reset</button><button type="button" class="pill sm green" data-x="close">Done</button></div></div>`;
+      box.querySelectorAll('input[type=range]').forEach((inp) => {
+        inp.addEventListener('input', () => { st[inp.dataset.k] = +inp.value; inp.parentNode.querySelector('.eqval').textContent = db(+inp.value); });
+        inp.addEventListener('change', () => { st[inp.dataset.k] = +inp.value; st.on = true; save(); draw(); });
+      });
+    };
+    let timer = null, saving = Promise.resolve();
+    const save = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { saving = saving.then(() => this._eqWrite(targets, Object.assign({}, st))).catch(() => {}); }, 700);
+    };
+    const close = () => { clearTimeout(timer); if (timer) saving = saving.then(() => this._eqWrite(targets, Object.assign({}, st))).catch(() => {}); timer = null; box.remove(); };
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('[data-x]');
+      if (!b) { if (e.target === box) close(); return; }
+      const x = b.dataset.x;
+      if (x === 'close') close();
+      else if (x === 'toggle') { st.on = !st.on; save(); draw(); }
+      else if (x === 'pre') { const p = PRE[+b.dataset.i]; st.bass = p[1]; st.mid = p[2]; st.treble = p[3]; st.on = +b.dataset.i !== 0 || st.on; save(); draw(); }
+    });
+    draw();
+    root.appendChild(box);
+  }
+  /* Save to each speaker, keeping any other filters it has. Skips speakers that already match. */
+  async _eqWrite(targets, st) {
+    let ok = 0, err = null;
+    for (const pid of targets) {
+      try {
+        const cfg = Object.assign({ enabled: false, filters: [], input_gain: 0, output_gain: 0 }, (await this._ma('config/players/dsp/get', { player_id: pid })) || {});
+        const filters = (cfg.filters || []).slice();
+        let i = filters.findIndex((f) => f && f.type === 'tone_control');
+        const was = i >= 0 ? filters[i] : null;
+        if (was && cfg.enabled === st.on && was.enabled !== false && was.bass_level === st.bass && was.mid_level === st.mid && was.treble_level === st.treble) { ok++; continue; }
+        if (!was && !st.on && !cfg.enabled) { ok++; continue; }
+        const tone = Object.assign({}, was || {}, { type: 'tone_control', enabled: true, bass_level: st.bass, mid_level: st.mid, treble_level: st.treble });
+        if (i >= 0) filters[i] = tone; else filters.push(tone);
+        const out = Object.assign({}, cfg, { enabled: st.on, filters });
+        delete out.preset_id;
+        await this._ma('config/players/dsp/save', { player_id: pid, config: out });
+        ok++;
+      } catch (e) { err = e; }
+    }
+    this._eqCache = this._eqCache || {};
+    this._eqCache[this._player] = { cfg: { enabled: st.on }, at: Date.now() };
+    this._onHass();
+    if (err) this._toast('Couldn’t save the sound' + (targets.length > 1 ? ' on every speaker' : '') + ': ' + ((err && err.message) || err), true);
+    return ok;
+  }
+
   /* In-card name box. The browser's prompt() can leave a tablet's on-screen keyboard up afterwards;
      this one blurs its input and removes itself, so the keyboard closes. Resolves to the trimmed name, or '' if cancelled. */
   _askName(label, def, hint) {
@@ -1593,6 +1719,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'tdoff': maepTD().stop(); break;
       case 'tdtoken': lsSet('maep.td.token', ''); maepTD().stop(); this._tdTurnOn(); break;
       case 'tdname': this._askName('Speaker name', maepTD().name).then((nm) => { if (nm && nm !== maepTD().name) { lsSet('maep.td.name', nm); this._toast('Renamed — reconnecting…'); this._tdRename(); } }); break;
+      case 'eq': this._eqOpen(); break;
       case 'lyrics': {
         const le = this._config.lyrics_entity;
         if (le && this._st(le)) this._do(this._svc('homeassistant', this._lyrOn() ? 'turn_off' : 'turn_on', {}, { entity_id: le }));
@@ -1872,6 +1999,27 @@ img.broken{display:none}
 .askhint{margin-top:-8px;font-size:16px;line-height:1.45;color:var(--mu,rgba(255,255,255,.7))}
 .askcard input:focus{border-color:var(--c)}
 .askbtns{justify-content:flex-end}
+.volico.eqico{margin-right:10px;color:rgba(236,240,255,.38)}.volico.eqico svg{width:27px;height:27px;transition:stroke-width .2s}.volico.eqico.lit{color:var(--c)}.volico.eqico.lit svg{stroke-width:2.5;filter:drop-shadow(0 0 6px rgba(139,233,255,.45))}
+.eqask{align-items:center;padding-top:0}
+.eqcard{gap:18px}
+.eqhead{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.eqttl{display:flex;flex-direction:column;gap:2px;min-width:0}.eqttl .askq{margin:0}
+.eqwho{font-size:15px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eqtgl{flex:none;display:flex;align-items:center;gap:10px;height:44px;padding:0 6px 0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:15px;font-weight:600}
+.eqtgl i{position:relative;width:46px;height:28px;border-radius:999px;background:rgba(255,255,255,.18);transition:background .2s}
+.eqtgl i::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
+.eqtgl.on{border-color:rgba(139,233,255,.5)}.eqtgl.on i{background:var(--c)}.eqtgl.on i::after{transform:translateX(18px)}
+.eqpre{gap:10px}
+.eqsl{display:flex;flex-direction:column;gap:14px;transition:opacity .2s}.eqsl.off{opacity:.45}
+.eqrow{display:grid;grid-template-columns:70px 1fr 72px;align-items:center;gap:14px}
+.eqlbl{font-size:17px;font-weight:600}.eqval{font-size:16px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.eqrow input{-webkit-appearance:none;appearance:none;width:100%;height:36px;background:transparent;margin:0;padding:0;border:none;border-radius:0;box-shadow:none;outline:none}
+@media (max-width:700px){.eqrow{grid-template-columns:56px 1fr 54px;gap:10px}.eqval{font-size:15px}.eqpre{gap:8px}.eqpre .pill.sm{padding:0 13px}.eqcard{padding:20px 18px}}
+.eqrow input::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(139,233,255,.35),rgba(255,255,255,.14))}
+.eqrow input::-moz-range-track{height:8px;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(139,233,255,.35),rgba(255,255,255,.14))}
+.eqrow input::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-11px;border-radius:50%;background:#fff;border:3px solid var(--c);box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.eqrow input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--c)}
+.eqnote{margin-top:-4px;font-size:14px}
 .askq{font-size:20px;font-weight:600;color:#fff;margin:2px 4px;line-height:1.3}
 .art.lyr{background:rgba(5,6,12,.55);border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.12)}
 .lyrbox{position:absolute;inset:0;overflow-y:auto;padding:0 26px;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent)}
@@ -1967,7 +2115,7 @@ const MAEP_ED_DEFAULTS = {
   show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
   show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_search: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
-  instant_mix: true, mix_size: 50, mix_provider: 'plex',
+  instant_mix: true, equalizer: true, mix_size: 50, mix_provider: 'plex',
   discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
 };
 const MAEP_ED_LABELS = {
@@ -1998,6 +2146,7 @@ const MAEP_ED_LABELS = {
   lyrics_entity: 'Share lyrics on/off across screens with this switch',
   lyrics_offset: 'Lyrics timing adjustment',
   save_playlist: 'Show Save (queue as a playlist)',
+  equalizer: 'Show the Sound (equalizer) button',
   follow_playing: 'Switch to the speaker that starts playing',
   volume_step: 'Volume button step',
   instant_mix: 'Show the Instant mix button',
@@ -2016,6 +2165,7 @@ const MAEP_ED_LABELS = {
 };
 const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
+  equalizer: 'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.',
   include: 'Leave empty to show every Music Assistant speaker.',
   no_group: 'They can be played to directly but never get an Add button.',
   min_height: 'Default is 640. Lower it for small screens.',
@@ -2107,6 +2257,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
       ] },
       { type: 'expandable', name: 'maep_features', flatten: true, title: 'Playback features', icon: 'mdi:playlist-music', schema: [
         { name: 'save_playlist', selector: { boolean: {} } },
+        { name: 'equalizer', selector: { boolean: {} } },
         { name: 'follow_playing', selector: { boolean: {} } },
         { name: 'volume_step', selector: num(1, 25, 1, '%') },
         { name: 'instant_mix', selector: { boolean: {} } },
