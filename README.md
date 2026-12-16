@@ -34,8 +34,6 @@ What that means for you:
 
 ## What's new in 2.10.0
 
-Ideas brought back from Easy Music, the Android app built on this card.
-
 - **LIVE on radio.** Radio stations have no song length, so in place of a progress bar stuck at 0:00, Now Playing shows a red dot and **LIVE**.
 - **Reorder Up next.** Each song in the Up next tray has small ▲ / ▼ buttons to move it up or down one place.
 - **Play next.** Songs in Search have a new Play next button beside **+**. Play next puts the song right after the one playing; **+** still adds it to the end.
