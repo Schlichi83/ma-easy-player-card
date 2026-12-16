@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.9.1';
+const CCM_VERSION = '2.10.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -39,6 +39,11 @@ const I = {
   queue: '<svg viewBox="0 0 24 24" fill="none" stroke="#8BE9FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
   eq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 4v2.7M6 11.3V20M12 4v8.2M12 16.8V20M18 4v1.7M18 10.3V20"/><circle cx="6" cy="9" r="2.3"/><circle cx="12" cy="14.5" r="2.3"/><circle cx="18" cy="8" r="2.3"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
+  playnext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 11h10M4 16h6"/><path d="M15 14l5 3-5 3z" fill="currentColor"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>',
   lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
 };
 
@@ -75,7 +80,7 @@ const artSize = (url) => new Promise((res) => {
 /* Width of an image plus whether it is a plain grey placeholder (every sampled pixel grey). -1 = failed to load. */
 const artProbe = (url) => new Promise((res) => {
   const im = new Image(); let done = false;
-  const fin = (w, grey) => { if (!done) { done = true; res({ w, grey: !!grey }); } };
+  const fin = (w, grey, h) => { if (!done) { done = true; res({ w, grey: !!grey, h: h || 0 }); } };
   im.onload = () => {
     let grey = false;
     try {
@@ -85,7 +90,7 @@ const artProbe = (url) => new Promise((res) => {
       for (let i = 0; i < d.length; i += 4) spread = Math.max(spread, Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]));
       grey = spread <= 12;
     } catch (e) { /* art from another site can't be read; treat it as real art */ }
-    fin(im.naturalWidth || 0, grey);
+    fin(im.naturalWidth || 0, grey, im.naturalHeight || 0);
   };
   im.onerror = () => fin(-1, false);
   setTimeout(() => fin(-1, false), 8000); im.src = url;
@@ -101,7 +106,16 @@ const artItunes = async (artist, title) => {
   /* Prefer the original album: skip greatest-hits, live and soundtrack albums when another copy exists, then take the earliest release. */
   const comp = (x) => /\b(greatest|essential|best of|hits|collection|anthology|gold|definitive|ultimate|live|soundtrack|karaoke|tribute|now that|playlist|years|edition 2)\b/i.test(x.collectionName || '') || x.collectionArtistName === 'Various Artists' ? 1 : 0;
   cands.sort((a, b) => comp(a) - comp(b) || String(a.releaseDate || '9').localeCompare(String(b.releaseDate || '9')));
-  const hit = cands[0];
+  let hit = cands[0];
+  /* No song by that name (e.g. "December (Full Album)" on YouTube Music): try an album with that name. */
+  if (!hit) {
+    const ra = await fetch('https://itunes.apple.com/search?media=music&entity=album&limit=15&term=' + encodeURIComponent(artFirst(artist) + ' ' + t));
+    if (ra.ok) {
+      const al = (((await ra.json()) || {}).results || []).filter((x) => x.artworkUrl100 && artSame(x.artistName, artFirst(artist)) && artNorm(x.collectionName) === t);
+      al.sort((a, b) => String(a.releaseDate || '9').localeCompare(String(b.releaseDate || '9')));
+      hit = al[0];
+    }
+  }
   return hit ? hit.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1200x1200bb.jpg') : null;
 };
 const artMusicBrainz = async (artist, title) => {
@@ -147,6 +161,10 @@ const MENU_OPTIONAL = ['discover', 'playlists', 'artists', 'albums', 'radio', 's
 const LIB_TYPE = { playlists: 'playlist', artists: 'artist', albums: 'album', radio: 'radio' };
 const LIB_TITLE = { playlists: 'Playlists', artists: 'Artists', albums: 'Albums', radio: 'Radio stations' };
 const PAGE = 120;
+const MAEP_INFO = {
+  fades: ['Smart fades', 'Songs blend into each other instead of stopping between tracks. Where Music Assistant has analysed the songs, it matches the beats. Set per speaker.'],
+  auto: ['Autoplay', 'When Up next runs out, Music Assistant keeps adding songs so the music doesn’t stop. Choose how it picks them (similar songs, your library or a playlist) in Music Assistant’s settings.'],
+};
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); const m = Math.floor(sec / 60), s = sec % 60; return m + ':' + String(s).padStart(2, '0'); };
@@ -415,7 +433,7 @@ class MAEasyPlayerCard extends HTMLElement {
   connectedCallback() {
     if (this._preview) this._pvFit();
     this._lastTouch = Date.now();
-    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); }, 1000);
+    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
   }
 
@@ -435,6 +453,13 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   /* Go full screen after a stretch with no touches, only on Now Playing while music is playing. */
   _checkIdle() {
+    /* Music stopped (not paused) for 3 seconds: leave full screen. Not a hand exit, so the next song uses the short wait. */
+    if (this._built && this._fs) {
+      const cur = this._st(this._player), stopped = !cur || ['idle', 'off', 'unavailable', 'standby'].includes(cur.state);
+      if (!stopped) this._fsStopAt = 0;
+      else if (!this._fsStopAt) this._fsStopAt = Date.now();
+      else if (Date.now() - this._fsStopAt >= 3000) { this._fsStopAt = 0; this._setFs(false); this._fsLong = false; this._wasPlaying = false; }
+    }
     if (!this._built || !this._fsOn() || this._fs || this._view !== 'now' || this._queueOpen) return;
     const idle = this._fsIdle(); if (!idle) return;
     const s = this._st(this._player), playing = !!s && s.state === 'playing';
@@ -636,7 +661,6 @@ class MAEasyPlayerCard extends HTMLElement {
       const list = (r && r.response) || [];
       this._maPlayers = {};
       list.forEach((p) => { this._maPlayers[p.player_id] = p; });
-      this._playersAt = Date.now();
       /* A sync group's own members live in its saved config (static_group_members can come back empty). */
       const base = {};
       await Promise.all(list.filter((p) => p.type === 'group').map(async (g) => {
@@ -647,6 +671,7 @@ class MAEasyPlayerCard extends HTMLElement {
         } catch (e) { /* fall back to static_group_members / cache */ }
       }));
       this._maBase = base;
+      this._playersAt = Date.now();
     } catch (e) { /* grouping info optional */ }
   }
 
@@ -692,7 +717,9 @@ class MAEasyPlayerCard extends HTMLElement {
     /* this_device: this browser's own player is always offered here, even with include / exclude lists. */
     const td = this._tdEnt();
     if (td && !all.includes(td)) all.push(td);
-    return all.map((e) => H.states[e]).filter((s) => s && (s.entity_id === td ? s.state !== 'unavailable' : (s.state !== 'unavailable' || !!wake[s.entity_id]) && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id)))
+    /* Speakers set to "hide in UI" in Music Assistant are left out too, unless listed in include. */
+    const maHidden = (e) => { const pid = this._entToPid && this._entToPid[e], mp = pid && this._maPlayers && this._maPlayers[pid]; return !!(mp && mp.hide_in_ui) && !inc.includes(e); };
+    return all.map((e) => H.states[e]).filter((s) => s && (s.entity_id === td ? s.state !== 'unavailable' : (s.state !== 'unavailable' || !!wake[s.entity_id]) && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id)) && !maHidden(s.entity_id))
       && (((s.attributes.supported_features || 0) & 512) || s.state === 'unavailable')
       /* MA also makes "dashboard" copies of some players (no mass_player_type) — hide those unless listed in include. */
       && (s.attributes.mass_player_type || inc.includes(s.entity_id) || !!wake[s.entity_id]))
@@ -951,7 +978,9 @@ class MAEasyPlayerCard extends HTMLElement {
     try {
       const p = pic ? await artProbe(new URL(pic, location.href).href) : { w: -1, grey: false };
       const w = p.w, bad = w <= 0 || p.grey;
-      if (bad || w < min) {
+      /* Much wider than tall: a video thumbnail with the cover stretched to fit. A real square cover looks better. */
+      const wide = !bad && p.h > 0 && w / p.h > 1.25;
+      if (bad || wide || w < min) {
         let tries = [[artist, title]];
         /* Some stations put "Artist - Title" in the title. */
         const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);
@@ -960,11 +989,11 @@ class MAEasyPlayerCard extends HTMLElement {
         for (const [ar, ti] of tries) {
           for (const find of [artItunes, artMusicBrainz]) {
             let u = null; try { u = await find(ar, ti); } catch (e) { /* try the next source */ }
-            if (u && (await artSize(u)) > (bad ? 0 : w)) { url = u; break; }
+            if (u && (await artSize(u)) > (bad ? 0 : wide ? Math.min(w, 600) - 1 : w)) { url = u; break; }
           }
           if (url) break;
         }
-        const why = !pic ? 'no art' : w <= 0 ? 'art failed to load' : p.grey ? 'grey placeholder art' : 'low-resolution art (' + w + ' px)';
+        const why = !pic ? 'no art' : w <= 0 ? 'art failed to load' : p.grey ? 'grey placeholder art' : wide ? 'stretched widescreen art (' + w + 'x' + p.h + ')' : 'low-resolution art (' + w + ' px)';
         console.info('MA Easy Player: ' + why + (url ? ', replaced' : ', no better copy found') + ' for "' + title + '" by ' + artist + (url ? ' → ' + url : ''));
       }
     } catch (e) { /* keep the original */ }
@@ -998,6 +1027,13 @@ class MAEasyPlayerCard extends HTMLElement {
     return null;
   }
 
+  /* Live radio has no length or position: show LIVE instead of a progress bar stuck at 0:00. */
+  _isLive(s, m) {
+    const a = s.attributes, id = String(a.media_content_id || '');
+    if (/:\/\/radio\//.test(id) || a.media_content_type === 'radio') return true;
+    return !(+((m && m.dur) || a.media_duration) > 0) && ['playing', 'paused'].includes(s.state) && !m.grace;
+  }
+
   _htmlNow() {
     const s = this._st(this._player);
     if (!s) return `<section class="np"><div class="empty"><h3>No speaker selected</h3><p>Pick one on the Speakers screen.</p><button class="pill green" data-a="view" data-v="speakers">${I.speaker}<span>Choose a speaker</span></button></div></section>`;
@@ -1016,7 +1052,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <h2 class="title">${esc(active ? m.title : 'Pick some music')}</h2>
           <span class="artist">${esc(active ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Start a playlist, artist, album or station from the menu.')}</span>
         </div>
-        ${active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
+        ${active && this._isLive(s, m) ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
         <div class="ctrls">
           <button class="sq sm ${a.shuffle ? 'lit' : ''}" data-a="shuffle" aria-label="Shuffle">${I.shuffle}</button>
           <button class="sq md" data-a="prev" aria-label="Previous track">${I.prev}</button>
@@ -1025,7 +1061,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="sq sm ${rep !== 'off' ? 'lit' : ''}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' ? '<i class="one">1</i>' : ''}</button>
           <button class="sq sm stopbtn" data-a="stop" aria-label="Stop">${I.stop}</button>
         </div>
-        <div class="volrow">${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
+        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="Sleep timer${this._sleepLeft() ? ', ' + this._sleepLeft() + ' min left' : ''}" title="Sleep timer">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
           <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="Volume down">−</button>
           <div class="volcol"><div class="vol" data-a="volset"><div class="volfill" style="width:${vol}%"></div></div></div>
           <button class="sq sm txt" data-a="vol" data-d="1" aria-label="Volume up">+</button>
@@ -1048,12 +1084,14 @@ class MAEasyPlayerCard extends HTMLElement {
     const q = this._queue;
     t.innerHTML = `<div class="trayhead"><h3>Up next · ${q.length ? q.length + ' songs' : 'empty'}</h3>
         <div class="row">${this._config.save_playlist && q.length ? `<button class="pill green sm savebtn" data-a="saveq" aria-label="Save as a playlist">${I.save}<span>Save</span></button>` : ''}<button class="pill red sm" data-a="clearq">Clear</button><button class="circ" data-a="queue" aria-label="Close queue">${I.chevRight}</button></div></div>
+      ${this._qsShow() ? `<div class="qsets">${[['crossfade', 'Smart fades', 'fades'], ['autoplay', 'Autoplay', 'auto']].map(([k, l, i]) => `<span class="qset"><button type="button" class="eqtgl sm ${this._qState[k] ? 'on' : ''}" data-a="qset" data-k="${k}" role="switch" aria-checked="${!!this._qState[k]}"><span>${l}</span><i></i></button><button type="button" class="infob" data-a="info" data-i="${i}" aria-label="About ${l}">${I.info}</button></span>`).join('')}</div>` : ''}
       <div class="qlist">${!this._mqEntry ? '<p class="muted">Install “Music Assistant Queue Actions” (mass_queue) to see the queue.</p>' :
-        q.length ? q.map((it) => `<div class="qitem">
+        q.length ? q.map((it, i) => `<div class="qitem">
           <button class="qmain" data-a="qplay" data-id="${esc(it.queue_item_id)}">
             <span class="qart" style="background:${gradFor(it.media_title)}">${it.media_image ? `<img src="${esc(it.media_image)}" alt="">` : ''}</span>
             <span class="qtxt"><b>${esc(it.media_title)}</b><small>${esc(it.media_artist || '')}</small></span>
           </button>
+          <span class="qmove">${i > 0 ? `<button class="circ ghost sm" data-a="qup" data-id="${esc(it.queue_item_id)}" aria-label="Move up">${I.up}</button>` : '<i></i>'}${i < q.length - 1 ? `<button class="circ ghost sm" data-a="qdown" data-id="${esc(it.queue_item_id)}" aria-label="Move down">${I.down}</button>` : '<i></i>'}</span>
           <button class="circ ghost" data-a="qdel" data-id="${esc(it.queue_item_id)}" aria-label="Remove from queue">${I.x}</button></div>`).join('')
           : this._queueErr ? `<p class="muted">Couldn’t load the queue: ${esc(this._queueErr)}</p>`
           : '<p class="muted">Queue is empty. Pick a playlist, artist or station to start something new.</p>'}</div>`;
@@ -1187,7 +1225,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let res = '';
     if (S.busy) res = '<div class="loading">Searching…</div>';
     else if (S.results) res = this._htmlResults(S.results);
-    else res = '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have a + to add them to the queue.</p>';
+    else res = '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
     return `<section class="searchbox">
         <label class="sec" for="maep-q">Search your music</label>
         <div class="sinput">${I.search}<input id="maep-q" type="search" placeholder="Artist, album, song or station" value="${esc(S.q)}" autocomplete="off"></div>
@@ -1202,7 +1240,8 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="tmain" data-a="playitem" data-uri="${esc(t.uri)}" data-t="track" data-n="${esc(t.name)}">
             <span class="qart" style="background:${gradFor(t.name)}">${t.image ? `<img loading="lazy" src="${esc(t.image)}" alt="">` : ''}</span>
             <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${t.album ? ' · ' + esc(t.album.name) : ''}</small></span></button>
-          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Add to queue">${I.plus}</button></div>`).join('')}</div>`;
+          <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Play next" title="Play next">${I.playnext}</button>
+          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Add to queue" title="Add to queue">${I.plus}</button></div>`).join('')}</div>`;
       return `<h3 class="sec">${title}</h3><div class="grid ${kind === 'playlist' ? 'pl' : ''}">${arr.map((it) => this._tile(it, kind)).join('')}</div>`;
     };
     const out = sec('Songs', r.tracks, 'track') + sec('Artists', r.artists, 'artist') + sec('Albums', r.albums, 'album') + sec('Playlists', r.playlists, 'playlist') + sec('Radio', r.radio, 'radio');
@@ -1273,7 +1312,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -1282,7 +1321,7 @@ class MAEasyPlayerCard extends HTMLElement {
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
-    if (this._view === 'now') this._eqPeek();
+    if (this._view === 'now') { this._eqPeek(); this._sleepPeek(); }
     if (this._topSig !== this._topKey()) this._renderTop();
     if (spSig !== this._spSig) {
       this._spSig = spSig;
@@ -1358,6 +1397,7 @@ class MAEasyPlayerCard extends HTMLElement {
           .sort((x, y) => (H[y].attributes.mass_player_type === 'group') - (H[x].attributes.mass_player_type === 'group'))[0];
         if (owner && mine) { list = await get(owner); if (list.length) this._queueEnt = owner; if (list.length) console.info('MA Easy Player: showing the queue of', owner, 'for', this._player); }
       }
+      this._loadQState(s.attributes.active_queue);
       const cur = s.attributes.media_content_id;
       const idx = list.findIndex((it) => it.media_content_id === cur);
       this._queue = idx >= 0 ? list.slice(idx + 1) : list;
@@ -1411,7 +1451,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._view !== 'search') return;
     const el = this.shadowRoot.querySelector('.results'); if (!el) return;
     const S = this._search;
-    el.innerHTML = S.busy ? '<div class="loading">Searching…</div>' : S.results ? this._htmlResults(S.results) : '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have a + to add them to the queue.</p>';
+    el.innerHTML = S.busy ? '<div class="loading">Searching…</div>' : S.results ? this._htmlResults(S.results) : '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
   }
 
   /* Instant mix: sonically similar songs from your own library (mix_provider, Plex by default), replacing everything after the current song.
@@ -1527,6 +1567,8 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Read the current speaker's sound settings (once a minute at most), so the Sound icon lights up when they're on. */
   _eqPeek(force) {
     const P = this._player; if (!this._eqShow() || !P) return;
+    /* Too early: a sync group would be read as the group itself (always "off"), and that answer was kept for a minute. */
+    if (!this._playersAt) return;
     this._eqCache = this._eqCache || {}; this._eqBusy = this._eqBusy || {};
     const c = this._eqCache[P];
     if (this._eqBusy[P] || (!force && c && Date.now() - c.at < 60000)) return;
@@ -1637,17 +1679,86 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   /* In-card multiple-choice box: resolves to the picked value, or '' for Cancel / a tap outside. */
-  _askChoice(label, opts) {
+  _askChoice(label, opts, hint, noCancel) {
     return new Promise((resolve) => {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
       const box = document.createElement('div'); box.className = 'ask';
-      box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>
-        <div class="row wrap askbtns"><button type="button" class="pill sm" data-x="">Cancel</button>${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
+      box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
+        <div class="row wrap askbtns">${noCancel || (opts.length === 1 && opts[0][0] === '') ? '' : '<button type="button" class="pill sm" data-x="">Cancel</button>'}${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
       box.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x); else if (e.target === box) done(''); });
       root.appendChild(box);
     });
+  }
+
+  /* ---------------- Up next settings (Smart fades, Autoplay) ---------------- */
+  _qsShow() { return this._config.queue_settings !== false && !!this._mqEntry && !this._config.display_only && !!this._qState; }
+  async _loadQState(qid) {
+    if (!qid || !this._mqEntry || this._config.queue_settings === false) return;
+    try {
+      const q = await this._ma('player_queues/get', { queue_id: qid });
+      if (!q) return;
+      this._qQid = qid;
+      const st = { crossfade: !!q.crossfade_enabled, autoplay: !!(q.autoplay_enabled || q.dont_stop_the_music_enabled) };
+      const had = this._qState;
+      this._qState = st;
+      if (!had || had.crossfade !== st.crossfade || had.autoplay !== st.autoplay) this._renderTray();
+    } catch (e) { /* switches stay hidden */ }
+  }
+  _qSet(k) {
+    const P = this._player; if (!P || !this._qState) return;
+    const on = !this._qState[k];
+    this._qState = Object.assign({}, this._qState, { [k]: on }); this._renderTray();
+    /* Music Assistant's own commands: mass_queue's set_autoplay sends the wrong setting name (seen 12/2026). */
+    const qid = this._qQid || (this._st(P) && this._st(P).attributes.active_queue);
+    this._do(this._ma('player_queues/' + k, { queue_id: qid, [k + '_enabled']: on })
+      .catch((err) => { this._qState = Object.assign({}, this._qState, { [k]: !on }); this._renderTray(); throw err; }),
+    (k === 'crossfade' ? 'Smart fades ' : 'Autoplay ') + (on ? 'on' : 'off'));
+  }
+
+  /* ---------------- sleep timer ---------------- */
+  /* Music Assistant's own sleep timer: the speaker stops by itself, even with no screen open. */
+  _sleepShow() { return this._config.sleep_timer !== false && !!this._mqEntry && !!this._player && !this._config.display_only; }
+  _sleepPid(P) { return this._entToPid && this._entToPid[P]; }
+  /* Minutes left on the current speaker's timer (0 = none). */
+  _sleepLeft() {
+    const pid = this._sleepPid(this._player); if (!pid) return 0;
+    const at = (this._sleepAt || {})[pid];
+    const left = at ? at * 1000 - Date.now() : 0;
+    return left > 0 ? Math.max(1, Math.ceil(left / 60000)) : 0;
+  }
+  /* Ask Music Assistant when the timer ends (once a minute at most, or right away with force). */
+  async _sleepPeek(force) {
+    const P = this._player; if (!this._sleepShow()) return;
+    if (force && (!this._entToPid || !this._entToPid[P])) await this._refreshReg();
+    const pid = this._sleepPid(P); if (!pid) return;
+    this._sleepAt = this._sleepAt || {}; this._sleepChk = this._sleepChk || {};
+    if (!force && Date.now() - (this._sleepChk[pid] || 0) < 60000) return;
+    this._sleepChk[pid] = Date.now();
+    try { const r = await this._ma('players/sleep_timer/get', { player_id: pid }); this._sleepAt[pid] = typeof r === 'number' ? r : null; } catch (e) { /* keep what we had */ }
+    this._onHass();
+  }
+  async _sleepOpen() {
+    const P = this._player; if (!P) return;
+    if (!this._mqEntry) { this._toast('The sleep timer needs the Music Assistant Queue Actions integration', true); return; }
+    await this._sleepPeek(true);
+    const pid = this._sleepPid(P);
+    if (!pid) { this._toast('Couldn’t find this speaker in Music Assistant', true); return; }
+    const left = this._sleepLeft();
+    const opts = [15, 30, 45, 60, 90].map((m) => [String(m), m + ' min', 'cyan']);
+    if (left) opts.unshift(['off', 'Turn off', 'red']);
+    const v = await this._askChoice('Sleep timer · ' + this._name(P), opts, left ? 'Music stops in ' + left + ' min. Pick a new time to change it.' : 'Music stops by itself after the time you pick, even with no screen open.');
+    if (!v) return;
+    this._sleepAt = this._sleepAt || {};
+    if (v === 'off') {
+      this._sleepAt[pid] = null; this._onHass();
+      this._do(this._ma('players/sleep_timer/clear', { player_id: pid }), 'Sleep timer off');
+    } else {
+      const sec = (+v) * 60;
+      this._sleepAt[pid] = Date.now() / 1000 + sec; this._onHass();
+      this._do(this._ma('players/sleep_timer/set', { player_id: pid, seconds: sec }).then((r) => { if (typeof r === 'number') { this._sleepAt[pid] = r; this._onHass(); } }), 'Music stops in ' + v + ' min');
+    }
   }
 
   /* save_playlist: save the current song plus everything in Up next as a new Music Assistant playlist. */
@@ -1801,7 +1912,20 @@ class MAEasyPlayerCard extends HTMLElement {
         this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
         break;
       }
-      case 'enqueue': if (P) this._do(this._svc('music_assistant', 'play_media', { media_id: b.dataset.uri, media_type: 'track', enqueue: 'add' }, tgt).then(() => setTimeout(() => this._loadQueue(), 1000)), 'Added ' + b.dataset.n + ' to the queue'); break;
+      case 'enqueue': if (P) {
+        const nx = b.dataset.q === 'next';
+        this._do(this._svc('music_assistant', 'play_media', { media_id: b.dataset.uri, media_type: 'track', enqueue: nx ? 'next' : 'add' }, tgt).then(() => setTimeout(() => this._loadQueue(), 1000)), nx ? b.dataset.n + ' plays next' : 'Added ' + b.dataset.n + ' to the queue');
+      } break;
+      case 'qup': case 'qdown': {
+        const id = b.dataset.id, i = this._queue.findIndex((x) => x.queue_item_id === id), j = a === 'qup' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= this._queue.length) break;
+        const q = this._queue.slice(); [q[i], q[j]] = [q[j], q[i]]; this._queue = q; this._renderTray();
+        this._do(this._svc('mass_queue', a === 'qup' ? 'move_queue_item_up' : 'move_queue_item_down', { entity: this._queueEnt || P, queue_item_id: id }).catch((err) => { this._loadQueue(); throw err; }));
+        break;
+      }
+      case 'qset': this._qSet(b.dataset.k); break;
+      case 'info': { const t = MAEP_INFO[b.dataset.i]; if (t) this._askChoice(t[0], [['', 'OK', 'green']], t[1]); break; }
+      case 'sleep': this._sleepOpen(); break;
       case 'sort': { const v = this._view; this._libSort[v] = b.dataset.s; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
       case 'more': this._loadLib(this._view, true); b.textContent = 'Loading…'; break;
       case 'stype': this._search.type = b.dataset.s; this._focusSearch = false;
@@ -2057,6 +2181,22 @@ img.broken{display:none}
 .eqrow input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--c)}
 .eqnote{margin-top:-4px;font-size:14px}
 .askq{font-size:20px;font-weight:600;color:#fff;margin:2px 4px;line-height:1.3}
+.prog-wrap.live{justify-content:center;min-height:43px}
+.liveline{position:relative;display:flex;align-items:center;justify-content:center;height:21px}
+.liveline::before{content:'';position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;border-radius:999px;background:rgba(255,255,255,.16)}
+.livetag{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;height:21px;padding:0 14px;font-size:13px;font-weight:700;letter-spacing:.18em;color:rgba(236,240,255,.92);background:rgba(8,10,20,.6);border-radius:999px}
+.livetag i{width:9px;height:9px;border-radius:50%;background:#F87171;box-shadow:0 0 8px rgba(248,113,113,.8);animation:maeplive 2s ease-in-out infinite}
+@keyframes maeplive{50%{opacity:.35}}
+.volico.sleepico{position:relative;margin-right:10px;color:rgba(236,240,255,.38)}.volico.sleepico svg{width:25px;height:25px}
+.volico.sleepico.lit{color:var(--c)}.volico.sleepico.lit svg{stroke-width:2.4;filter:drop-shadow(0 0 6px rgba(139,233,255,.45))}
+.sleepmin{position:absolute;right:-6px;bottom:-4px;min-width:18px;padding:0 4px;border-radius:999px;background:var(--c);color:#05060c;font-size:11px;font-weight:700;line-height:16px;text-align:center}
+.qsets{display:flex;flex-wrap:wrap;gap:10px 16px;margin:10px 0 2px}
+.qset{display:inline-flex;align-items:center;gap:2px}
+.eqtgl.sm{height:38px;padding:0 5px 0 14px;font-size:14px}.eqtgl.sm i{width:40px;height:24px}.eqtgl.sm i::after{width:18px;height:18px}.eqtgl.sm.on i::after{transform:translateX(16px)}
+.infob{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:none;background:transparent;color:rgba(226,232,255,.55);border-radius:999px;padding:0}.infob svg{width:20px;height:20px}
+.qmove{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+.qmove i{display:block;width:34px;height:26px}
+.circ.sm{width:34px;height:26px;border-radius:10px}.circ.sm svg{width:18px;height:18px}
 .art.lyr{background:rgba(5,6,12,.55);border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.12)}
 .lyrbox{position:absolute;inset:0;overflow-y:auto;padding:0 26px;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent)}
 .lyrbox::-webkit-scrollbar{display:none}
@@ -2151,7 +2291,7 @@ const MAEP_ED_DEFAULTS = {
   show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
   show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_search: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
-  instant_mix: true, equalizer: true, mix_size: 50, mix_provider: 'plex',
+  instant_mix: true, equalizer: true, sleep_timer: true, queue_settings: true, mix_size: 50, mix_provider: 'plex',
   discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
 };
 const MAEP_ED_LABELS = {
@@ -2183,6 +2323,8 @@ const MAEP_ED_LABELS = {
   lyrics_offset: 'Lyrics timing adjustment',
   save_playlist: 'Show Save (queue as a playlist)',
   equalizer: 'Show the Sound (equalizer) button',
+  sleep_timer: 'Show the sleep timer button',
+  queue_settings: 'Show Smart fades and Autoplay in Up next',
   follow_playing: 'Switch to the speaker that starts playing',
   volume_step: 'Volume button step',
   instant_mix: 'Show the Instant mix button',
@@ -2202,6 +2344,8 @@ const MAEP_ED_LABELS = {
 const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
   equalizer: 'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.',
+  sleep_timer: 'A moon button left of the volume: music stops by itself after 15–90 minutes, using Music Assistant’s own timer. Needs Music Assistant Queue Actions.',
+  queue_settings: 'Switches at the top of Up next for Music Assistant’s Smart fades (crossfade) and Autoplay. Needs Music Assistant Queue Actions.',
   include: 'Leave empty to show every Music Assistant speaker.',
   no_group: 'They can be played to directly but never get an Add button.',
   min_height: 'Default is 640. Lower it for small screens.',
@@ -2294,6 +2438,8 @@ class MAEasyPlayerCardEditor extends HTMLElement {
       { type: 'expandable', name: 'maep_features', flatten: true, title: 'Playback features', icon: 'mdi:playlist-music', schema: [
         { name: 'save_playlist', selector: { boolean: {} } },
         { name: 'equalizer', selector: { boolean: {} } },
+        { name: 'sleep_timer', selector: { boolean: {} } },
+        { name: 'queue_settings', selector: { boolean: {} } },
         { name: 'follow_playing', selector: { boolean: {} } },
         { name: 'volume_step', selector: num(1, 25, 1, '%') },
         { name: 'instant_mix', selector: { boolean: {} } },

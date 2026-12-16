@@ -32,6 +32,21 @@ What that means for you:
 
 ---
 
+## What's new in 2.10.0
+
+Ideas brought back from Easy Music, the Android app built on this card.
+
+- **LIVE on radio.** Radio stations have no song length, so in place of a progress bar stuck at 0:00, Now Playing shows a red dot and **LIVE**.
+- **Reorder Up next.** Each song in the Up next tray has small ▲ / ▼ buttons to move it up or down one place.
+- **Play next.** Songs in Search have a new Play next button beside **+**. Play next puts the song right after the one playing; **+** still adds it to the end.
+- **Smart fades and Autoplay switches** at the top of the Up next tray, with an ⓘ that explains each one. Smart fades blends songs into each other; Autoplay keeps adding songs when the queue runs out. Both are Music Assistant's own settings for that speaker. Set `queue_settings: false` to hide them.
+- **Sleep timer.** A moon button left of the Sound button sets Music Assistant's own sleep timer (15, 30, 45, 60 or 90 minutes), so the speaker stops by itself even with no screen open. While a timer runs the moon lights up and shows the minutes left; tap it to change the time or turn it off. Set `sleep_timer: false` to hide it.
+- **Speakers hidden in Music Assistant stay hidden.** A speaker set to "Hide in UI" in Music Assistant no longer shows on the Speakers screen, unless you list it in `include`.
+- **No more stretched YouTube Music covers.** Some YouTube Music tracks come with a widescreen video thumbnail of the cover stretched to fit. The card now treats much-wider-than-tall art like low-resolution art and looks up the proper square cover (when the artist matches). It also tries an album with that name, for tracks like "December (Full Album)".
+- **Full screen goes back to normal when the music stops.** Pause still keeps full screen; when music is stopped for 3 seconds the regular view comes back, and the next song goes full screen again after the usual short wait.
+
+All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Play next and full screen.
+
 ## What's new in 2.9.1
 
 - **Album art fix.** If Music Assistant sends a plain grey "no cover" picture (YouTube Music's default disc), sends no picture at all, or the picture fails to load, the card now looks the song up the same way as Sharper album art and shows the real cover when the artist and title match. `min_art_width: 0` turns this off too.
@@ -136,7 +151,9 @@ What that means for you:
 - Big play/pause, previous/next, shuffle, repeat and a dedicated **stop** button
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
-- **Up next** slide-out tray: tap a song to jump to it, ✕ to remove it, **Clear** to empty the rest of the queue
+- **Up next** slide-out tray: tap a song to jump to it, ▲ / ▼ to move it, ✕ to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Sleep timer:** the moon button stops the music after 15–90 minutes, using Music Assistant's own timer
+- **LIVE** in place of the progress bar on radio stations
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
 - **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
@@ -147,7 +164,7 @@ What that means for you:
 - **Discover:** genre tiles (tap for albums, or the shuffle icon to play the genre) and Music Assistant's suggestion rows, scrolling sideways
 - Playlists, Artists, Albums and Radio from your Music Assistant library
 - Sort A–Z, Recently played or Most played
-- Search across your library and providers, with filters; songs have **+** to add to the queue
+- Search across your library and providers, with filters; songs have **Play next** and **+** to add to the end of the queue
 
 **Speakers and grouping**
 
@@ -196,7 +213,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.9.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.10.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -248,6 +265,8 @@ fullscreen_return: 120                    # wait after you leave full screen by 
 lyrics: true                              # Lyrics button on Now Playing (time-synced, from LRCLIB)
 lyrics_entity: input_boolean.music_lyrics # optional: one switch for lyrics on every screen
 save_playlist: true                       # Save button in the Up next tray
+sleep_timer: true                         # moon button: Music Assistant sleep timer (default true)
+queue_settings: true                      # Smart fades / Autoplay switches in Up next (default true)
 background_blur: 40                       # softer or sharper album-art background (0-150, default 70)
 min_art_width: 400                        # find sharper art when it's narrower than this (0 = off)
 show_playing_on: true                     # the "Playing on …" line above the song title
@@ -306,6 +325,8 @@ include:
 | `lyrics_entity` | string | none | An `input_boolean` that turns lyrics on and off for every card that uses it (tablets, phones and TV views together). The Lyrics button toggles it. Without it, each screen remembers its own choice. |
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
+| `sleep_timer` | boolean | `true` | Shows the **sleep timer** (moon) button left of the Sound button. Uses Music Assistant's own timer, so the speaker stops even with no screen open. Needs `mass_queue`. Hidden on `display_only` views. |
+| `queue_settings` | boolean | `true` | Shows the **Smart fades** and **Autoplay** switches at the top of the Up next tray (Music Assistant's own settings for that speaker). Needs `mass_queue`. |
 | `equalizer` | boolean | `true` | Shows the **Sound** button left of the volume icon (bass, mid, treble and presets from Music Assistant's tone controls). Needs `mass_queue`. Hidden on `display_only` views. |
 | `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |
 | `min_art_width` | number | `400` | Album art narrower than this (in pixels) is swapped for a sharper copy from iTunes or MusicBrainz / Cover Art Archive when the artist matches. Mainly helps SiriusXM and other live radio. `0` turns it off. |
@@ -356,6 +377,7 @@ Other things to know:
 - Grouping only works between speakers Music Assistant itself can sync.
 - **Lyrics** depend on LRCLIB having the song. Live versions, remasters and less-known tracks sometimes have only plain lyrics, or none. Timing follows the position your speaker reports, so it can drift a little on some speakers and groups (see `lyrics_offset`).
 - **Sound (equalizer):** Music Assistant restarts the music for a second when sound settings change, so the card saves about a second after you stop moving a slider. When speakers play as a group, Music Assistant uses each speaker's sound settings only in Universal groups or when the speakers play over AirPlay, Squeezelite or Sendspin. Groups over other protocols (for example Chromecast or Sonos) play without them.
+- **Sleep timer** follows the speaker you set it on. For a group, set it on the group. The minutes shown are checked with Music Assistant about once a minute, so a timer set from another app can take a minute to show.
 - **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---
