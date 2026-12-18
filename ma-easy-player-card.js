@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.10.0';
+const CCM_VERSION = '2.10.1';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -350,13 +350,12 @@ class MaepThisDevice {
   /* Once connected: pair it (the way Music Assistant's own web player does) and make sure it's shown in Home Assistant. */
   async _afterConnect() {
     const c = this._card; if (!c || !c._mqEntry || !this.clientId) return;
-    const send = (command, data) => c._svc('mass_queue', 'send_command', { config_entry_id: c._mqEntry, command, data }, null, true);
+    const send = (command, data) => c._ma(command, data);
     try { const tok = this.player && this.player.pairingToken; if (tok) await send('sendspin/pair_web_player', { pairing_token: tok }); }
     catch (e) { console.debug('MA Easy Player: pairing skipped', e); }
     for (let i = 0; i < 8; i++) {
       try {
-        const r = await send('config/players/get', { player_id: this.clientId });
-        const cfg = r && r.response;
+        const cfg = await send('config/players/get', { player_id: this.clientId });
         if (cfg) {
           const v = cfg.values && cfg.values.expose_player_to_ha;
           if (!v || v.value !== true) await send('config/players/save', { player_id: this.clientId, values: { expose_player_to_ha: true } });
@@ -657,16 +656,15 @@ class MAEasyPlayerCard extends HTMLElement {
   async _loadPlayers() {
     if (!this._mqEntry) return;
     try {
-      const r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command: 'players/all' }, null, true);
-      const list = (r && r.response) || [];
+      const list = (await this._ma('players/all')) || [];
       this._maPlayers = {};
       list.forEach((p) => { this._maPlayers[p.player_id] = p; });
       /* A sync group's own members live in its saved config (static_group_members can come back empty). */
       const base = {};
       await Promise.all(list.filter((p) => p.type === 'group').map(async (g) => {
         try {
-          const c = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command: 'config/players/get', data: { player_id: g.player_id } }, null, true);
-          const v = c && c.response && c.response.values && c.response.values.group_members;
+          const c = await this._ma('config/players/get', { player_id: g.player_id });
+          const v = c && c.values && c.values.group_members;
           if (v && Array.isArray(v.value)) base[g.player_id] = v.value;
         } catch (e) { /* fall back to static_group_members / cache */ }
       }));
@@ -1456,9 +1454,15 @@ class MAEasyPlayerCard extends HTMLElement {
 
   /* Instant mix: sonically similar songs from your own library (mix_provider, Plex by default), replacing everything after the current song.
      If mix_provider doesn't have the song, it falls back to the service the song is playing from. */
+  /* Music Assistant API call through mass_queue.send_command. mass_queue 1.0.0 returns { result } (older: { response })
+     and fails with "expected a dictionary, but got NoneType" when MA answers nothing (sleep timer off, set commands);
+     the command still ran, so that counts as an empty answer. */
   async _ma(command, data) {
-    const r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command, data }, null, true);
-    return r && r.response;
+    let r;
+    try { r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command, data }, null, true); }
+    catch (e) { if (/expected a dictionary/i.test((e && e.message) || '')) return null; throw e; }
+    if (!r) return null;
+    return r.result !== undefined ? r.result : r.response;
   }
 
   /* Play a library item. If Music Assistant can't find the library copy (seen with some YouTube Music

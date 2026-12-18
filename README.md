@@ -32,6 +32,13 @@ What that means for you:
 
 ---
 
+## What's new in 2.10.1
+
+- **Works with Music Assistant Queue Actions (`mass_queue`) 1.0.0 and Music Assistant 2.11.** `mass_queue` 1.0.0 changed how it hands Music Assistant's answers back to the card, so after updating it the card got empty answers: Up next (when read straight from Music Assistant), sync groups on the Speakers screen, the Sound button's on/off state, Discover, Instant mix, the sleep timer, the Smart fades/Autoplay switches, Save queue and This device stopped working. The card now reads both the old and the new format, so it works with any `mass_queue` version.
+- **No more errors when Music Assistant answers with nothing.** With `mass_queue` 1.0.0, a command that has nothing to send back (no sleep timer set, turning Smart fades on or off, clearing the timer) showed up as an error even though it worked. The card now treats that as a normal, empty answer.
+
+**Tip for SiriusXM users on Music Assistant 2.11:** SiriusXM channels have new IDs in 2.11. Most saved stations pick up the new ID by themselves, but if one now says "The requested media item could not be found", search for the station in Music Assistant and add it to your library again. It joins the saved station and stays a favorite.
+
 ## What's new in 2.10.0
 
 - **LIVE on radio.** Radio stations have no song length, so in place of a progress bar stuck at 0:00, Now Playing shows a red dot and **LIVE**.
@@ -211,7 +218,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.10.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.10.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
