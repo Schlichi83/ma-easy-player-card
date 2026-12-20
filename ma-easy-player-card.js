@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.10.1';
+const CCM_VERSION = '2.11.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -44,6 +44,16 @@ const I = {
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>',
+  heartOn: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>',
+  power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 3.5v8"/><path d="M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/></svg>',
+  podcast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="2.3"/><path d="M8.3 13.7a5.2 5.2 0 0 1 0-7.4M15.7 6.3a5.2 5.2 0 0 1 0 7.4M5.5 16.5a9.2 9.2 0 0 1 0-13M18.5 3.5a9.2 9.2 0 0 1 0 13M12 12.3V21"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>',
+  back10: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 3.5v4h4"/><text x="12.3" y="15.6" text-anchor="middle" font-size="7.6" font-weight="700" fill="currentColor" stroke="none" font-family="Outfit,system-ui,sans-serif">10</text></svg>',
+  fwd30: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M20 3.5v4h-4"/><text x="11.7" y="15.6" text-anchor="middle" font-size="7.6" font-weight="700" fill="currentColor" stroke="none" font-family="Outfit,system-ui,sans-serif">30</text></svg>',
+  transcript: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 3.5V7h3.5"/><path d="M12 8v4.5l3 1.8"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
 };
 
@@ -147,6 +157,81 @@ const parseLrc = (txt) => {
   return out.sort((a, b) => a.t - b.t);
 };
 
+/* Tidy what a radio station says is on air. Some stations (iHeart's, e.g. KIIS FM) send a coded line such as
+   'Artist - text="Song" song_spot="M" …'; others send the show's name as both title and artist.
+   Returns { artist, title } (artist may be ''), or null when nothing readable is left. */
+const radioClean = (title, artist) => {
+  let t = String(title || '').trim(), a = String(artist || '').trim();
+  const codes = /\s+\w+\s*=\s*\\?".*$/;
+  if (/\w+\s*=\s*\\?"/.test(t)) {
+    const i = t.indexOf('text=');
+    const before = i >= 0 ? t.slice(0, i).trim().replace(/-$/, '').trim() : '';
+    const m = t.match(/text\s*=\s*\\?"([^"\\]*)/);
+    const song = m ? m[1].trim() : '';
+    if (song) { t = song; if (!a && before) a = before; }
+    else { t = t.replace(codes, '').trim(); if (t.includes('=')) t = ''; }
+  }
+  a = a.replace(codes, '').trim();
+  if (a.includes('="') || a.includes('=\\')) a = '';
+  if (/^\w+\s*=\s*\\*"?$/.test(t)) return null;
+  if (!t || !/[\p{L}\p{N}]/u.test(t)) return null;
+  if (a && a.toLowerCase() === t.toLowerCase()) a = '';
+  return { artist: a, title: t };
+};
+
+/* Search that forgives typos: "beetles" finds the Beatles, "bonny rait" finds Bonnie Raitt. */
+const fzWords = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+const fzDist = (a, b, cap) => {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let rowMin = i;
+    for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < rowMin) rowMin = cur[j]; }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+};
+const fzClose = (q, w) => {
+  const allowed = q.length >= 5 ? 2 : 1;
+  if (w.length < q.length - allowed) return false;
+  return fzDist(q, w, allowed) <= allowed || (w.length > q.length && fzDist(q, w.slice(0, q.length), allowed) <= allowed);
+};
+/* 3 = exact phrase, 2 = words start with what was typed, 1 = near miss, 0 = no match. Every typed word must match. */
+const fzScore = (qw, phrase, words, joined) => {
+  if (joined.includes(phrase)) return 3;
+  let total = 3;
+  for (const q of qw) {
+    let best = 0;
+    for (const w of words) {
+      const sc = w === q ? 3 : w.startsWith(q) ? 2 : (q.length >= 4 && w[0] === q[0] && fzClose(q, w)) ? 1 : 0;
+      if (sc > best) best = sc;
+      if (best === 3) break;
+    }
+    if (!best) return 0;
+    total = Math.min(total, best);
+  }
+  return total;
+};
+
+/* Podcasts with no picture in Music Assistant: Apple's podcast directory cover, matched by name. */
+const MAEP_POD = new Map();
+const podItunes = async (name) => {
+  const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=' + encodeURIComponent(name));
+  if (!r.ok) return null;
+  const list = (((await r.json()) || {}).results || []).filter((x) => x.artworkUrl600 || x.artworkUrl100);
+  const n = artNorm(name);
+  const hit = list.find((x) => artNorm(x.collectionName) === n) || list.find((x) => artNorm(x.collectionName).startsWith(n) || n.startsWith(artNorm(x.collectionName)));
+  return hit ? (hit.artworkUrl600 || hit.artworkUrl100) : null;
+};
+const ageLabel = (iso) => {
+  const t = Date.parse(iso || ''); if (!t) return '';
+  const d = new Date(t), now = new Date();
+  return d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+};
+const lenLabel = (sec) => { sec = Math.round(+sec || 0); if (!sec) return ''; const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : Math.max(1, m) + ' min'; };
+/* What a play problem is about, in plain words. */
+const WHAT = { track: 'song', album: 'album', playlist: 'playlist', artist: 'artist', radio: 'station', podcast: 'podcast', podcast_episode: 'episode', audiobook: 'audiobook' };
+
 const NAV = [
   ['now', 'Now Playing', 'disc'],
   ['discover', 'Discover', 'compass'],
@@ -154,10 +239,11 @@ const NAV = [
   ['artists', 'Artists', 'artists'],
   ['albums', 'Albums', 'albums'],
   ['radio', 'Radio', 'radio'],
+  ['podcasts', 'Podcasts', 'podcast'],
   ['search', 'Search', 'search'],
 ];
 /* Menu items that can be hidden with show_<id>: false (Now Playing always shows). */
-const MENU_OPTIONAL = ['discover', 'playlists', 'artists', 'albums', 'radio', 'search'];
+const MENU_OPTIONAL = ['discover', 'playlists', 'artists', 'albums', 'radio', 'podcasts', 'search'];
 const LIB_TYPE = { playlists: 'playlist', artists: 'artist', albums: 'album', radio: 'radio' };
 const LIB_TITLE = { playlists: 'Playlists', artists: 'Artists', albums: 'Albums', radio: 'Radio stations' };
 const PAGE = 120;
@@ -167,7 +253,7 @@ const MAEP_INFO = {
 };
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); const m = Math.floor(sec / 60), s = sec % 60; return m + ':' + String(s).padStart(2, '0'); };
+const fmt = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
 const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const gradFor = (name) => { const h = hash(name) % 360; return `linear-gradient(135deg, hsl(${h} 70% 55%) 0%, hsl(${(h + 50) % 360} 65% 32%) 100%)`; };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
@@ -381,7 +467,12 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   /* Is this menu item turned on? Only the optional items can be hidden. */
-  _menuOn(id) { return !MENU_OPTIONAL.includes(id) || (this._config || {})['show_' + id] !== false; }
+  _menuOn(id) {
+    const c = this._config || {};
+    /* Podcasts shows by itself once Music Assistant has podcasts or audiobooks (show_podcasts: true shows it always). */
+    if (id === 'podcasts') return c.show_podcasts === true || (c.show_podcasts !== false && !!this._podHave);
+    return !MENU_OPTIONAL.includes(id) || c['show_' + id] !== false;
+  }
 
   setConfig(config) {
     this._config = Object.assign({ stop_all_script: null, exclude: [], presets: [], volume_step: 5 }, config || {});
@@ -432,7 +523,7 @@ class MAEasyPlayerCard extends HTMLElement {
   connectedCallback() {
     if (this._preview) this._pvFit();
     this._lastTouch = Date.now();
-    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
+    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
   }
 
@@ -454,7 +545,7 @@ class MAEasyPlayerCard extends HTMLElement {
   _checkIdle() {
     /* Music stopped (not paused) for 3 seconds: leave full screen. Not a hand exit, so the next song uses the short wait. */
     if (this._built && this._fs) {
-      const cur = this._st(this._player), stopped = !cur || ['idle', 'off', 'unavailable', 'standby'].includes(cur.state);
+      const cur = this._st(this._player), stopped = (!cur || ['idle', 'off', 'unavailable', 'standby'].includes(cur.state) || this._stoppedHere(this._player)) && !this._isPausedHere(this._player);
       if (!stopped) this._fsStopAt = 0;
       else if (!this._fsStopAt) this._fsStopAt = Date.now();
       else if (Date.now() - this._fsStopAt >= 3000) { this._fsStopAt = 0; this._setFs(false); this._fsLong = false; this._wasPlaying = false; }
@@ -481,6 +572,11 @@ class MAEasyPlayerCard extends HTMLElement {
     this._lib = {}; this._libSort = {}; this._libMore = {};
     this._queue = []; this._queueOpen = false;
     this._lyricsOn = lsGet('maep.lyrics', false); this._lyrCache = {}; this._lyrIdx = -2;
+    /* Pause made here (per speaker), the play/pause button's answer until Home Assistant agrees, Stop made here. */
+    this._pz = {}; this._pzPos = {}; this._opt = null; this._stopAt = {};
+    /* Favorite and transcript info per item address; library favorites filter; speaker power set here. */
+    this._item = {}; this._libFav = {}; this._pwr = {};
+    this._trOn = lsGet('maep.transcript', true); this._pod = { tab: 'podcasts' };
     this._search = { q: '', type: 'all', results: null, busy: false };
     this._searchSeq = 0;
     /* Use the last-picked speaker only if this card offers it; otherwise start on the card's own entity. */
@@ -502,12 +598,28 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._config.this_device) maepTD().on(() => this._onTd());
     root.addEventListener('click', (e) => this._onClick(e));
     root.addEventListener('input', (e) => this._onInput(e));
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !e.target || e.target.id !== 'maep-q') return;
+      e.preventDefault(); clearTimeout(this._searchT); this._remember(e.target.value); e.target.blur(); this._runSearch();
+    });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => this._alignEnds()); this._ro.observe(this); }
-    root.addEventListener('error', (e) => { if (e.target && e.target.tagName === 'IMG') e.target.classList.add('broken'); }, true);
+    root.addEventListener('error', (e) => {
+      const im = e.target; if (!im || im.tagName !== 'IMG') return;
+      im.classList.add('broken');
+      /* A podcast picture that won't load (YouTube's show thumbnails often don't): use Apple's cover for the show. */
+      const n = im.dataset && im.dataset.pod;
+      if (n && !im.dataset.tried) {
+        im.dataset.tried = '1';
+        const c = MAEP_POD.get(n);
+        const use = (u) => { if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; } };
+        if (c && c.url) use(c.url);
+        else podItunes(n).then((u) => { MAEP_POD.set(n, { url: u || '' }); use(u); }).catch(() => {});
+      }
+    }, true);
   }
 
   async _init() {
@@ -521,6 +633,7 @@ class MAEasyPlayerCard extends HTMLElement {
     } catch (e) { this._mqEntry = null; }
     await this._refreshReg();
     await this._loadPlayers();
+    this._podCheck();
     /* this_device: reconnect this phone/tablet as a speaker if it was turned on here before. */
     if (this._config.this_device && maepTD().wanted && maepTD().status === 'off') {
       /* If this device's own speaker was the one picked last time, pick it again once it's back. */
@@ -854,6 +967,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (v === 'now') el.innerHTML = this._htmlNow();
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
+    else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
     else { el.innerHTML = this._htmlLibrary(v); if (!this._lib[v]) this._loadLib(v); }
     if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); this._lyrIdx = -2; requestAnimationFrame(() => { this._alignEnds(); this._tickLyrics(true); }); }
@@ -951,14 +1065,15 @@ class MAEasyPlayerCard extends HTMLElement {
   _renderMini() {
     const el = this._$('.mini');
     const s = this._st(this._player);
-    if (this._view === 'now' || !s || !s.attributes.media_title || !['playing', 'paused'].includes(s.state)) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    const m = s && this._view !== 'now' ? this._nowMeta(s) : null;
+    if (!m || m.grace) { el.innerHTML = ''; el.style.display = 'none'; return; }
     el.style.display = '';
-    const pic = this._artFor(s.attributes.entity_picture, s.attributes.media_title, s.attributes.media_artist);
+    const pl = this._isPlaying(s);
     el.innerHTML = `<button class="minimain" data-a="view" data-v="now">
-        <span class="miniart" style="background:${gradFor(s.attributes.media_title)}">${pic ? `<img src="${esc(pic)}" alt="">` : ''}</span>
-        <span class="minitxt"><b>${esc(s.attributes.media_title)}</b><small>${esc(s.attributes.media_artist || '')} · ${esc(this._groupLabel())}</small></span>
+        <span class="miniart" style="background:${gradFor(m.title)}">${m.pic ? `<img src="${esc(m.pic)}" alt="">` : ''}</span>
+        <span class="minitxt"><b>${esc(m.title)}</b><small>${esc([m.artist, this._groupLabel()].filter(Boolean).join(' · '))}</small></span>
       </button>
-      <button class="miniplay" data-a="playpause" aria-label="${s.state === 'playing' ? 'Pause' : 'Play'}">${s.state === 'playing' ? I.pause : I.play}</button>`;
+      <button class="miniplay" data-a="playpause" aria-label="${pl ? 'Pause' : 'Play'}">${pl ? I.pause : I.play}</button>`;
   }
 
   /* Return the sharper copy of this song's art if one was found; otherwise the original (and start a check). */
@@ -999,8 +1114,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!url) return;
     const lm = this._lastMeta;
     if (lm && lm.title === title && lm.artist === artist) lm.pic = url;
-    const s = this._st(this._player), a = s && s.attributes;
-    if (!a || a.media_title !== title || a.media_artist !== artist) return;
+    if (!lm || lm.player !== this._player || lm.title !== title || lm.artist !== artist) return;
     const img = this.shadowRoot.querySelector('.art img');
     if (img) { img.classList.add('artfade'); img.src = url; } else if (this._view === 'now') this._renderView();
     const mi = this.shadowRoot.querySelector('.miniart img'); if (mi) mi.src = url; else this._renderMini();
@@ -1011,12 +1125,27 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Music Assistant briefly reports idle/no title between songs; hold the last song on screen for a few seconds. */
   _nowMeta(s) {
     const a = s.attributes;
+    if (this._stoppedHere(s.entity_id)) return null;
     if (['playing', 'paused', 'buffering'].includes(s.state) && a.media_title) {
-      this._lastMeta = { player: s.entity_id, title: a.media_title, artist: a.media_artist, album: a.media_album_name, pic: this._artFor(a.entity_picture, a.media_title, a.media_artist), dur: a.media_duration };
+      let title = a.media_title, artist = a.media_artist, album = a.media_album_name;
+      const live = this._isLiveRaw(s), kind = this._kindOf(s);
+      if (live) {
+        /* Radio: tidy coded lines. A talk station sends just the show's name: show it, with the station under it. */
+        const c = radioClean(title, artist);
+        if (!c) { title = album || String(title || '').replace(/\s+\w+\s*=.*$/, '') || 'Live radio'; artist = ''; album = album && title !== album ? album : ''; }
+        else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
+      }
+      /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
+      let pic = kind ? a.entity_picture : this._artFor(a.entity_picture, title, artist);
+      if (kind && !pic) pic = this._podArt(album || artist || '');
+      this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id };
       this._lastAt = Date.now();
       return this._lastMeta;
     }
-    const lm = this._lastMeta, left = 6000 - (Date.now() - (this._lastAt || 0));
+    const lm = this._lastMeta;
+    /* Paused here: a group reports idle, but the song stays up with a Play button. */
+    if (lm && lm.player === s.entity_id && this._isPausedHere(s.entity_id)) return Object.assign({}, lm, { held: true });
+    const left = 6000 - (Date.now() - (this._lastAt || 0));
     if (lm && lm.player === s.entity_id && left > 0) {
       clearTimeout(this._graceT);
       this._graceT = setTimeout(() => { if (this._view === 'now') this._renderView(); this._renderMini(); }, left + 50);
@@ -1025,8 +1154,39 @@ class MAEasyPlayerCard extends HTMLElement {
     return null;
   }
 
+  /* ---------------- play / pause that sticks ----------------
+   * Music Assistant reports a paused speaker group as idle, and takes 2–3 s to report a pause or play.
+   * A pause made here keeps the song up ("Paused on …", with a Play button) until it plays again,
+   * Stop is pressed, another speaker is picked or 6 hours pass. The play/pause button switches at once
+   * and holds that until Home Assistant agrees (or 8 s). Stop shows "Nothing playing" at once. */
+  _stoppedHere(e) { const t = this._stopAt && this._stopAt[e]; return !!t && Date.now() - t < 8000; }
+  _isPausedHere(e) {
+    const t = this._pz && this._pz[e]; if (!t) return false;
+    const s = this._st(e);
+    if (Date.now() - t > 6 * 3600000 || (s && s.state === 'playing' && Date.now() - t > 8000)) { delete this._pz[e]; return false; }
+    return true;
+  }
+  _isPlaying(s) {
+    if (!s) return false;
+    const o = this._opt;
+    if (o && o.e === s.entity_id && Date.now() - o.at < 8000) {
+      if ((s.state === 'playing') === o.play) this._opt = null; else return o.play;
+    }
+    if (this._stoppedHere(s.entity_id) || this._isPausedHere(s.entity_id)) return false;
+    return s.state === 'playing';
+  }
+  /* What's playing: '' for music and radio, 'episode' for a podcast episode, 'book' for an audiobook. */
+  _kindOf(s) {
+    const a = (s && s.attributes) || {}, id = String(a.media_content_id || ''), t = String(a.media_content_type || '').toLowerCase();
+    if (/:\/\/podcast_episode\//.test(id) || t === 'podcast' || t === 'episode' || t === 'podcast_episode') return 'episode';
+    if (/:\/\/(audiobook|chapter)\//.test(id) || t === 'audiobook') return 'book';
+    return '';
+  }
+  _isLiveRaw(s) { const a = s.attributes, id = String(a.media_content_id || ''); return /:\/\/radio\//.test(id) || a.media_content_type === 'radio'; }
+
   /* Live radio has no length or position: show LIVE instead of a progress bar stuck at 0:00. */
   _isLive(s, m) {
+    if (m && m.held) return !!m.live;
     const a = s.attributes, id = String(a.media_content_id || '');
     if (/:\/\/radio\//.test(id) || a.media_content_type === 'radio') return true;
     return !(+((m && m.dur) || a.media_duration) > 0) && ['playing', 'paused'].includes(s.state) && !m.grace;
@@ -1035,28 +1195,39 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlNow() {
     const s = this._st(this._player);
     if (!s) return `<section class="np"><div class="empty"><h3>No speaker selected</h3><p>Pick one on the Speakers screen.</p><button class="pill green" data-a="view" data-v="speakers">${I.speaker}<span>Choose a speaker</span></button></div></section>`;
-    const a = s.attributes, playing = s.state === 'playing';
+    const a = s.attributes, playing = this._isPlaying(s);
     const m = this._nowMeta(s), active = !!m;
+    const kind = active ? m.kind || '' : '', live = active && this._isLive(s, m);
     const kicker = active ? (m.grace ? 'Loading next song on ' : playing ? 'Playing on ' : 'Paused on ') + this._groupLabel() : 'Nothing playing on ' + this._groupLabel();
     const rep = a.repeat || 'off';
     const vol = Math.round(this._volLevel(this._volEnt(this._player), s) * 100);
     const pic = active ? m.pic : null;
+    const uri = active ? m.uri || a.media_content_id : '';
+    if (uri && (this._favShow() || kind === 'episode')) this._itemPeek(uri);
+    const it = (uri && this._item[uri]) || {};
+    const heart = active && uri && !kind && this._favShow() && typeof it.fav === 'boolean'
+      ? `<button class="favbtn ${it.fav ? 'on' : ''}" data-a="fav" aria-pressed="${it.fav}" aria-label="${it.fav ? 'Remove from favorites' : 'Add to favorites'}" title="${it.fav ? 'Favorite' : 'Add to favorites'}">${it.fav ? I.heartOn : I.heart}</button>` : '';
+    const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
+    const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
+      : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
+      : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="${kind ? 'Show art' : 'Album art'}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
+    const dim = live ? ' dim" disabled aria-disabled="true' : '';
     return `<section class="np">
       <div class="wash"></div>
-      ${this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>` : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="Album art">` : I.note}</div>`}
+      ${panel}
       <div class="info">
         <div class="titles">
           ${this._config.show_playing_on === false ? '' : `<span class="kicker">${esc(kicker)}</span>`}
-          <h2 class="title">${esc(active ? m.title : 'Pick some music')}</h2>
-          <span class="artist">${esc(active ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Start a playlist, artist, album or station from the menu.')}</span>
+          <div class="ttl"><h2 class="title">${esc(active ? m.title : 'Pick some music')}</h2>${heart}</div>
+          <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : 'Start a playlist, artist, album or station from the menu.')}</span>
         </div>
-        ${active && this._isLive(s, m) ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
+        ${live ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
         <div class="ctrls">
-          <button class="sq sm ${a.shuffle ? 'lit' : ''}" data-a="shuffle" aria-label="Shuffle">${I.shuffle}</button>
+          ${kind ? `<button class="sq sm" data-a="skip" data-d="-10" aria-label="Back 10 seconds" title="Back 10 seconds">${I.back10}</button>` : `<button class="sq sm ${a.shuffle && !live ? 'lit' : ''}${dim}" data-a="shuffle" aria-label="Shuffle">${I.shuffle}</button>`}
           <button class="sq md" data-a="prev" aria-label="Previous track">${I.prev}</button>
           <button class="bigplay" data-a="playpause" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? I.pause : I.play}</button>
           <button class="sq md" data-a="next" aria-label="Next track">${I.next}</button>
-          <button class="sq sm ${rep !== 'off' ? 'lit' : ''}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' ? '<i class="one">1</i>' : ''}</button>
+          ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="Ahead 30 seconds" title="Ahead 30 seconds">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
           <button class="sq sm stopbtn" data-a="stop" aria-label="Stop">${I.stop}</button>
         </div>
         <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="Sleep timer${this._sleepLeft() ? ', ' + this._sleepLeft() + ' min left' : ''}" title="Sleep timer">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
@@ -1071,7 +1242,7 @@ class MAEasyPlayerCard extends HTMLElement {
         </div>`).join('')}
       </div>
       ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="Show menus">${I.collapse}</button>` : ''}
-      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${this._config.lyrics && active ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? 'Hide lyrics' : 'Show lyrics'}">${I.lyrics}<span>Lyrics</span></button>` : ''}${active && a.media_content_id && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
+      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${trOk ? `<button class="qbtn lyrbtn ${this._trOn ? 'lit' : ''}" data-a="transcript" aria-label="${this._trOn ? 'Hide transcript' : 'Show transcript'}">${I.transcript}<span>Transcript</span></button>` : ''}${this._config.lyrics && active && !kind ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? 'Hide lyrics' : 'Show lyrics'}">${I.lyrics}<span>Lyrics</span></button>` : ''}${active && a.media_content_id && !kind && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
       <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="Up next"></aside>
     </section>`;
   }
@@ -1100,12 +1271,13 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlLibrary(v) {
     const items = this._lib[v];
     const sort = this._libSort[v] || 'sort_name';
-    const head = `<div class="libhead"><span class="sec">${LIB_TITLE[v]} · tap to play</span>
-      <div class="row"><button class="pill sm ${sort === 'sort_name' ? 'sel' : ''}" data-a="sort" data-s="sort_name">A–Z</button>
+    const fav = !!this._libFav[v];
+    const head = `<div class="libhead"><span class="sec">${fav ? 'Favorite ' + LIB_TITLE[v].toLowerCase() : LIB_TITLE[v]} · tap to play</span>
+      <div class="row">${this._config.favorites !== false ? `<button class="pill sm ${fav ? 'sel' : ''}" data-a="libfav" aria-pressed="${fav}">${fav ? I.heartOn : I.heart}<span>Favorites</span></button>` : ''}<button class="pill sm ${sort === 'sort_name' ? 'sel' : ''}" data-a="sort" data-s="sort_name">A–Z</button>
       <button class="pill sm ${sort === 'last_played_desc' ? 'sel' : ''}" data-a="sort" data-s="last_played_desc">Recently played</button>
       <button class="pill sm ${sort === 'play_count_desc' ? 'sel' : ''}" data-a="sort" data-s="play_count_desc">Most played</button></div></div>`;
     if (!items) return head + '<div class="loading">Loading…</div>';
-    if (!items.length) return head + '<p class="muted">Nothing here yet.</p>';
+    if (!items.length) return head + `<p class="muted">${fav ? 'No favorites here yet. Tap the heart on Now Playing to add one.' : 'Nothing here yet.'}</p>`;
     const cls = v === 'playlists' ? 'grid pl' : 'grid';
     return head + `<div class="${cls}">${items.map((it, i) => this._tile(it, v, i)).join('')}</div>` +
       (this._libMore[v] ? '<div class="morewrap"><button class="pill" data-a="more">Load more</button></div>' : '');
@@ -1115,7 +1287,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const round = it.media_type === 'artist';
     const sub = it.media_type === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
     return `<button class="tile" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
 
@@ -1137,7 +1309,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const sub = (it.artists && it.artists[0] && it.artists[0].name) || '';
     const img = this._imgOf(it);
     return `<button class="tile dt" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub && it.media_type !== 'artist' ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlDiscover() {
@@ -1214,16 +1386,13 @@ class MAEasyPlayerCard extends HTMLElement {
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace' }, { entity_id: P });
       this._toast('Playing ' + uris.length + ' ' + name + ' songs');
       this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2000);
-    } catch (e) { this._toast('Couldn’t play ' + name + ': ' + ((e && e.message) || e), true); }
+    } catch (e) { this._problem(e, 'track'); }
   }
 
   _htmlSearch() {
     const S = this._search;
-    const types = [['all', 'Everything'], ['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists'], ['radio', 'Radio']];
-    let res = '';
-    if (S.busy) res = '<div class="loading">Searching…</div>';
-    else if (S.results) res = this._htmlResults(S.results);
-    else res = '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
+    const types = [['all', 'Everything'], ['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists'], ['radio', 'Radio']].concat(this._menuOn('podcasts') ? [['podcast', 'Podcasts']] : []);
+    const res = this._htmlResultsArea();
     return `<section class="searchbox">
         <label class="sec" for="maep-q">Search your music</label>
         <div class="sinput">${I.search}<input id="maep-q" type="search" placeholder="Artist, album, song or station" value="${esc(S.q)}" autocomplete="off"></div>
@@ -1231,9 +1400,20 @@ class MAEasyPlayerCard extends HTMLElement {
       </section><div class="results">${res}</div>`;
   }
 
+  _htmlResultsArea() {
+    const S = this._search;
+    if (S.busy) return '<div class="loading">Searching…</div>';
+    if (S.results) return this._htmlResults(S.results);
+    const rec = this._recent();
+    if (!S.q.trim() && rec.length) return `<div class="libhead"><span class="sec">Recent searches</span><button class="pill sm" data-a="recentclear">Clear</button></div>
+      <div class="recent">${rec.map((q) => `<div class="rrow"><button class="rmain" data-a="recent" data-q="${esc(q)}">${I.history}<span>${esc(q)}</span></button><button class="circ ghost" data-a="recentdel" data-q="${esc(q)}" aria-label="Remove ${esc(q)}">${I.x}</button></div>`).join('')}</div>`;
+    return '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
+  }
   _htmlResults(r) {
     const sec = (title, arr, kind) => {
       if (!arr || !arr.length) return '';
+      if (kind === 'podcast') return `<h3 class="sec">${title}</h3><div class="grid">${arr.map((it) => this._ptile(it, false)).join('')}</div>`;
+      if (kind === 'mixed') return `<h3 class="sec">${title}</h3><div class="grid">${arr.map((it) => this._tile(it, it.media_type)).join('')}</div>`;
       if (kind === 'track') return `<h3 class="sec">${title}</h3><div class="tracks">${arr.map((t) => `<div class="trow">
           <button class="tmain" data-a="playitem" data-uri="${esc(t.uri)}" data-t="track" data-n="${esc(t.name)}">
             <span class="qart" style="background:${gradFor(t.name)}">${t.image ? `<img loading="lazy" src="${esc(t.image)}" alt="">` : ''}</span>
@@ -1242,8 +1422,8 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Add to queue" title="Add to queue">${I.plus}</button></div>`).join('')}</div>`;
       return `<h3 class="sec">${title}</h3><div class="grid ${kind === 'playlist' ? 'pl' : ''}">${arr.map((it) => this._tile(it, kind)).join('')}</div>`;
     };
-    const out = sec('Songs', r.tracks, 'track') + sec('Artists', r.artists, 'artist') + sec('Albums', r.albums, 'album') + sec('Playlists', r.playlists, 'playlist') + sec('Radio', r.radio, 'radio');
-    return out || '<p class="muted">No matches.</p>';
+    const out = sec('In your library · did you mean', r.near, 'mixed') + sec('Songs', r.tracks, 'track') + sec('Artists', r.artists, 'artist') + sec('Albums', r.albums, 'album') + sec('Playlists', r.playlists, 'playlist') + sec('Radio', r.radio, 'radio') + sec('Podcasts', r.podcasts, 'podcast');
+    return out || `<p class="muted">Nothing matches “${esc(this._search.q.trim())}”.</p>`;
   }
 
   _htmlSpeakers() {
@@ -1264,7 +1444,8 @@ class MAEasyPlayerCard extends HTMLElement {
         const e = s.entity_id, isLeader = e === leader, inGroup = added.includes(e), otherLeader = !isLeader && !inGroup ? this._leaderOf(e) : null;
         const solo = (this._config.no_group || []).includes(e) || (this._config.no_group || []).includes(leader);
         const can = leader && !isLeader && !solo && this._canGroup(leader, e);
-        const st = s.state === 'playing' ? 'Playing' + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? 'Paused' : s.state === 'unavailable' ? 'Asleep · wakes when you play' : 'Idle';
+        const pw = this._powerOf(e);
+        const st = s.state === 'playing' ? 'Playing' + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? 'Paused' : s.state === 'unavailable' ? 'Asleep · wakes when you play' : pw === false ? 'Off' : 'Idle';
         const status = isLeader ? 'Controlling · ' + st : inGroup ? 'In this group' : otherLeader ? 'Grouped with ' + this._name(otherLeader) : st;
         let btn;
         if (isLeader) btn = '<span class="tag">Main</span>';
@@ -1274,7 +1455,7 @@ class MAEasyPlayerCard extends HTMLElement {
         const move = leaderPlaying && !isLeader && !inGroup && s.state !== 'playing' ? `<button class="pill sm cyan" data-a="move" data-e="${e}">Move music here</button>` : '';
         return `<div class="scard ${isLeader || inGroup ? 'on' : ''}">
           <button class="spick" data-a="pick" data-e="${e}"><span class="orb">${I.speaker}</span><span class="stxt"><b>${esc(this._name(e))}</b><small>${esc(status)}</small></span></button>
-          <div class="sbtns">${move}${isLeader ? '' : `<button class="pill sm cyan" data-a="pick" data-e="${e}">Select</button>`}${btn}</div></div>`;
+          <div class="sbtns">${pw === null ? '' : `<button class="pwr ${pw ? 'on' : ''}" data-a="power" data-e="${e}" aria-pressed="${pw}" aria-label="Turn ${esc(this._name(e))} ${pw ? 'off' : 'on'}" title="${pw ? 'On · tap to switch off' : 'Off · tap to switch on'}">${I.power}</button>`}${move}${isLeader ? '' : `<button class="pill sm cyan" data-a="pick" data-e="${e}">Select</button>`}${btn}</div></div>`;
       }).join('')}</div>`;
   }
 
@@ -1285,7 +1466,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._config.follow_playing === false || !this._hass) return;
     if (Date.now() - (this._manualAt || 0) < 120000) return;
     const cur = this._st(this._player);
-    if (cur && this._livePlaying(cur)) return;
+    if (cur && (this._livePlaying(cur) || cur.state === 'paused' || this._isPausedHere(this._player))) return;
     const upd = (x) => Date.parse(x.attributes.media_position_updated_at || '') || Date.parse(x.last_updated || '') || 0;
     const sp = this._speakers().filter((x) => this._livePlaying(x) && x.attributes.app_id === 'music_assistant' && !this._leaderOf(x.entity_id)).sort((a, b) => upd(b) - upd(a));
     if (!sp.length || sp[0].entity_id === this._player) return;
@@ -1330,9 +1511,10 @@ class MAEasyPlayerCard extends HTMLElement {
   _tickProgress() {
     if (!this._hass || this._view !== 'now') return;
     const s = this._st(this._player); if (!s) return;
-    const a = s.attributes, dur = a.media_duration || 0;
-    let pos = a.media_position || 0;
-    if (s.state === 'playing' && a.media_position_updated_at) pos += Math.max(0, Date.now() - this._clockSkew() - new Date(a.media_position_updated_at).getTime()) / 1000;
+    const a = s.attributes, held = this._isPausedHere(this._player) && s.state !== 'paused';
+    const dur = a.media_duration || (held && this._lastMeta && this._lastMeta.dur) || 0;
+    let pos = held ? (this._pzPos[this._player] || 0) : a.media_position || 0;
+    if (!held && s.state === 'playing' && a.media_position_updated_at) pos += Math.max(0, Date.now() - this._clockSkew() - new Date(a.media_position_updated_at).getTime()) / 1000;
     if (dur) pos = Math.min(pos, dur);
     const f = this.shadowRoot.querySelector('.progfill'), t = this.shadowRoot.querySelector('.t-pos');
     if (f) f.style.width = (dur ? (pos / dur) * 100 : 0) + '%';
@@ -1359,7 +1541,9 @@ class MAEasyPlayerCard extends HTMLElement {
     const sort = this._libSort[v] || 'sort_name';
     const offset = more ? (this._lib[v] || []).length : 0;
     try {
-      const r = await this._svc('music_assistant', 'get_library', { config_entry_id: this._maEntry, media_type: LIB_TYPE[v], limit: PAGE, offset, order_by: sort }, null, true);
+      const q = { config_entry_id: this._maEntry, media_type: LIB_TYPE[v], limit: PAGE, offset, order_by: sort };
+      if (this._libFav[v]) q.favorite = true;
+      const r = await this._svc('music_assistant', 'get_library', q, null, true);
       const items = (r && r.items) || [];
       this._lib[v] = more ? (this._lib[v] || []).concat(items) : items;
       this._libMore[v] = items.length === PAGE;
@@ -1374,7 +1558,7 @@ class MAEasyPlayerCard extends HTMLElement {
   async _loadQueue() {
     if (!this._mqEntry || !this._player) { this._queue = []; this._renderTray(); return; }
     const s = this._st(this._player);
-    if (!s || !['playing', 'paused'].includes(s.state)) { this._queue = []; this._renderTray(); return; }
+    if (!s || (!['playing', 'paused'].includes(s.state) && !this._isPausedHere(this._player))) { this._queue = []; this._renderTray(); return; }
     try {
       const get = async (ent) => {
         const r = await this._svc('mass_queue', 'get_queue_items', { entity: ent, limit_before: 1, limit_after: 100 }, null, true);
@@ -1437,19 +1621,38 @@ class MAEasyPlayerCard extends HTMLElement {
     S.busy = true; this._refreshResults();
     const my = ++this._searchSeq;
     const data = { config_entry_id: this._maEntry, name: q, limit: 12 };
-    if (S.type !== 'all') data.media_type = [S.type];
-    try {
-      const r = await this._svc('music_assistant', 'search', data, null, true);
-      if (my !== this._searchSeq) return;
-      S.results = r || {};
-    } catch (e) { S.results = {}; this._toast('Search failed', true); }
+    if (S.type !== 'all' && S.type !== 'podcast') data.media_type = [S.type];
+    const wantPods = (S.type === 'all' || S.type === 'podcast') && this._mqEntry && this._menuOn('podcasts');
+    let r = {}, failed = null;
+    await Promise.all([
+      S.type === 'podcast' ? null : this._svc('music_assistant', 'search', data, null, true).then((x) => { r = Object.assign(r, x || {}); }).catch((e) => { failed = e; }),
+      wantPods ? this._ma('music/search', { search_query: q, media_types: ['podcast'], limit: 12 }).then((x) => { r.podcasts = (x && x.podcasts) || []; }).catch(() => {}) : null,
+    ]);
+    if (my !== this._searchSeq) return;
+    /* Your own library first in each row, then the streaming services' matches. */
+    const lib = (x) => /^library:\/\//.test((x && x.uri) || '') || (x && x.provider === 'library') ? 0 : 1;
+    ['tracks', 'artists', 'albums', 'playlists', 'radio', 'podcasts'].forEach((k) => { if (Array.isArray(r[k])) r[k] = r[k].map((x, i) => [x, i]).sort((a, b) => lib(a[0]) - lib(b[0]) || a[1] - b[1]).map((x) => x[0]); });
+    S.results = r;
+    if (failed && !Object.values(r).some((v) => Array.isArray(v) && v.length)) this._toast('Search didn’t work: ' + ((failed && failed.message) || failed), true);
     S.busy = false; this._refreshResults();
+    /* Nothing from your own library (a typo, or a different spelling)? Add close matches from it on top. */
+    const any = Object.keys(r).some((k) => Array.isArray(r[k]) && r[k].some((x) => !lib(x)));
+    if (!any && S.type !== 'track' && S.type !== 'podcast') {
+      const near = await this._fuzzy(q, S.type === 'all' ? 'all' : S.type);
+      if (my !== this._searchSeq) return;
+      const shown = new Set(Object.values(r).filter(Array.isArray).flat().map((x) => x && x.uri));
+      const fresh = near.filter((x) => !shown.has(x.uri));
+      if (fresh.length) { S.results = Object.assign({}, r, { near: fresh }); this._refreshResults(); }
+    }
+    /* Remember a search that found something once typing has paused. */
+    clearTimeout(this._recentT);
+    if (Object.values(S.results).some((v) => Array.isArray(v) && v.length)) this._recentT = setTimeout(() => { if (S.q.trim() === q) this._remember(q); }, 2000);
   }
   _refreshResults() {
     if (this._view !== 'search') return;
     const el = this.shadowRoot.querySelector('.results'); if (!el) return;
     const S = this._search;
-    el.innerHTML = S.busy ? '<div class="loading">Searching…</div>' : S.results ? this._htmlResults(S.results) : '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
+    el.innerHTML = this._htmlResultsArea();
   }
 
   /* Instant mix: sonically similar songs from your own library (mix_provider, Plex by default), replacing everything after the current song.
@@ -1721,6 +1924,264 @@ class MAEasyPlayerCard extends HTMLElement {
     (k === 'crossfade' ? 'Smart fades ' : 'Autoplay ') + (on ? 'on' : 'off'));
   }
 
+  /* ---------------- favorites ---------------- */
+  /* favorites (default true): a heart on Now Playing and a Favorites filter on the library pages. */
+  _favShow() { return this._config.favorites !== false && !!this._mqEntry && !this._config.display_only; }
+  /* Look an item up once (favorite or not, has a transcript or not). */
+  async _itemPeek(uri) {
+    if (!uri || !this._mqEntry || this._item[uri]) return;
+    this._item[uri] = { busy: true };
+    let r = null;
+    try { r = await this._ma('music/item_by_uri', { uri }); } catch (e) { /* not a Music Assistant item */ }
+    const md = (r && r.metadata) || {};
+    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type };
+    if (r && this._view === 'now') { this._sig = null; this._onHass(); }
+  }
+  async _favToggle() {
+    const s = this._st(this._player), m = s && this._nowMeta(s), uri = m && (m.uri || s.attributes.media_content_id);
+    const it = uri && this._item[uri]; if (!it || typeof it.fav !== 'boolean') return;
+    const on = !it.fav, type = it.type || (/:\/\/(\w+)\//.exec(uri) || [])[1] || 'track';
+    it.fav = on; this._sig = null; this._onHass();
+    try {
+      /* Music Assistant 2.11 has one command for both; older versions add by address and remove by library id. */
+      try { await this._ma('music/favorites/set_item', { item: uri, favorite: on ? true : null }); }
+      catch (e) {
+        if (on) await this._ma('music/favorites/add_item', { item: uri });
+        else {
+          const r = await this._ma('music/item_by_uri', { uri });
+          const id = r && r.provider === 'library' ? r.item_id : String(uri).split('/').pop();
+          await this._ma('music/favorites/remove_item', { media_type: type, library_item_id: String(id) });
+        }
+      }
+      Object.keys(this._libFav).forEach((v) => { if (this._libFav[v]) this._lib[v] = null; });
+      this._toast(on ? 'Added to favorites' : 'Removed from favorites');
+    } catch (e) { it.fav = !on; this._sig = null; this._onHass(); this._toast('Couldn’t change the favorite: ' + ((e && e.message) || e), true); }
+  }
+
+  /* ---------------- speaker power ---------------- */
+  /* power_buttons (default true): a power button on the Speakers screen for speakers Music Assistant can switch on and off
+     (a power control set in Music Assistant, e.g. a receiver or TV through Home Assistant). */
+  _mpOf(e) { const pid = this._entToPid && this._entToPid[e]; return (pid && this._maPlayers && this._maPlayers[pid]) || null; }
+  _powerOf(e) {
+    if (this._config.power_buttons === false) return null;
+    const mp = this._mpOf(e);
+    if (!mp || !((mp.power_control && mp.power_control !== 'none') || (mp.supported_features || []).includes('power'))) return null;
+    const set = this._pwr[e];
+    return set && Date.now() - set.at < 15000 ? set.on : mp.powered !== false;
+  }
+  _powerSet(e) {
+    const mp = this._mpOf(e), cur = this._powerOf(e); if (!mp || cur === null) return;
+    const on = !cur;
+    this._pwr[e] = { on, at: Date.now() }; this._renderView();
+    this._do(this._ma('players/cmd/power', { player_id: mp.player_id, powered: on }).then(() => setTimeout(() => this._loadPlayers().then(() => { if (this._view === 'speakers') this._renderView(); }), 2500)),
+      this._name(e) + (on ? ' switched on' : ' switched off'));
+  }
+
+  /* ---------------- play problems in plain words ---------------- */
+  _problem(e, type) {
+    const what = WHAT[type] || 'item', msg = String((e && (e.message || e.code)) || e || '').trim();
+    let t;
+    if (/could not be found|not found|no longer available|could not find/i.test(msg)) t = what === 'station'
+      ? 'Music Assistant couldn’t find this station. Its source may have changed it: search for it again and add it to your library (a favorite station stays a favorite).'
+      : 'Music Assistant couldn’t find this ' + what + '. It may have been removed from its service.';
+    else if (/provider|service/i.test(msg) && /unavailable|not available|not loaded/i.test(msg)) t = 'The music service for this ' + what + ' isn’t available in Music Assistant right now.';
+    else if (/power|turn(ed)? on|unavailable|not powered/i.test(msg)) t = 'The speaker didn’t switch on, so Music Assistant couldn’t play this ' + what + '. Check the speaker’s power control in Music Assistant (Settings → Players → the speaker), and that the device it uses is available in Home Assistant.';
+    else t = 'Music Assistant couldn’t play this ' + what + '.';
+    this._askChoice('Couldn’t play that', [['', 'OK', 'green']], t + (msg ? '\n\nMusic Assistant said: ' + msg : ''));
+  }
+  _playItem(uri, type, name, enqueue) {
+    const P = this._player, tgt = { entity_id: P };
+    const direct = () => {
+      const pid = this._entToPid && this._entToPid[P];
+      if (!pid || !this._mqEntry || !['podcast_episode', 'audiobook', 'podcast'].includes(type)) return Promise.reject(new Error('no fallback'));
+      return this._ma('player_queues/play_media', { queue_id: pid, media: [uri], option: enqueue || 'replace' });
+    };
+    return this._prep(P).then(() => this._playUri(uri, type, enqueue || 'replace', tgt).catch((e) => direct().catch(() => { throw e; })))
+      .then(() => { if (name) this._toast((enqueue === 'next' ? name + ' plays next' : enqueue === 'add' ? 'Added ' + name + ' to the queue' : 'Playing ' + name)); })
+      .catch((e) => this._problem(e, type));
+  }
+
+  /* ---------------- podcasts and audiobooks ---------------- */
+  async _podCheck() {
+    if (!this._mqEntry || this._config.show_podcasts === false) return;
+    const count = async (t) => { try { const n = await this._ma('music/' + t + '/count'); return +n || 0; } catch (e) { return 0; } };
+    const [p, b] = await Promise.all([count('podcasts'), count('audiobooks')]);
+    this._podCount = p; this._bookCount = b;
+    const had = !!this._podHave; this._podHave = p + b > 0;
+    if (!p && b) this._pod.tab = 'books';
+    if (had !== this._podHave && this._built) this._renderRail();
+  }
+  /* A show's cover: Music Assistant's, else Apple's (looked up once per name). */
+  _podArt(name) {
+    if (!name) return '';
+    const c = MAEP_POD.get(name);
+    if (c) return c.url || '';
+    MAEP_POD.set(name, {});
+    podItunes(name).then((u) => { MAEP_POD.set(name, { url: u || '' }); if (u && this._view === 'podcasts') this._renderPods(); if (u && this._view === 'now') this._renderView(); }).catch(() => MAEP_POD.set(name, { url: '' }));
+    return '';
+  }
+  async _loadPods(tab, force) {
+    const P = this._pod, key = tab === 'books' ? 'books' : 'shows';
+    if (!force && P[key] && Date.now() - (P[key + 'At'] || 0) < 600000) return;
+    if (!this._mqEntry) { P[key] = []; this._renderPods(); return; }
+    try { P[key] = ((await this._ma('music/' + (tab === 'books' ? 'audiobooks' : 'podcasts') + '/library_items', { limit: 500, order_by: 'sort_name' })) || []).filter((x) => x && x.uri); }
+    catch (e) { P[key] = []; this._toast('Couldn’t load ' + (tab === 'books' ? 'audiobooks' : 'podcasts'), true); }
+    P[key + 'At'] = Date.now();
+    this._renderPods();
+  }
+  async _openShow(id, prov, name) {
+    const P = this._pod;
+    const show = ((P.shows || []).concat((this._search.results && this._search.results.podcasts) || [])).find((x) => String(x.item_id) === String(id) && (x.provider || 'library') === prov) || { item_id: id, provider: prov, name };
+    P.show = show; P.epN = 60;
+    if (this._view !== 'podcasts') { this._view = 'podcasts'; this._renderAll(); } else this._renderView();
+    this._$('.view').scrollTop = 0;
+    const key = prov + '/' + id;
+    P.eps = P.eps || {};
+    const c = P.eps[key];
+    if (c && Date.now() - c.at < 600000) return;
+    try {
+      const list = (await this._ma('music/podcasts/podcast_episodes', { item_id: String(id), provider_instance_id_or_domain: prov })) || [];
+      const eps = list.filter((x) => x && x.uri).map((x) => ({
+        uri: x.uri, name: x.name || '', date: (x.metadata && x.metadata.release_date) || '', dur: +x.duration || 0, pos: +x.position || 0,
+        resume: (+x.resume_position_ms || 0) / 1000, played: !!x.fully_played, img: this._imgOf(x),
+      }));
+      eps.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.pos - a.pos);
+      P.eps[key] = { at: Date.now(), list: eps };
+    } catch (e) { P.eps[key] = { at: Date.now(), list: [], err: (e && e.message) || String(e) }; }
+    if (this._view === 'podcasts' && P.show === show) this._renderPods();
+  }
+  _renderPods() {
+    if (this._view !== 'podcasts') return;
+    const el = this._$('.view'), top = el.scrollTop;
+    el.innerHTML = this._htmlPodcasts(); el.scrollTop = top;
+  }
+  _ptile(it, book) {
+    const img = this._imgOf(it) || this._podArt(it.name), dur = +it.duration || 0, res = (+it.resume_position_ms || 0) / 1000;
+    const pct = book && dur && res && !it.fully_played ? Math.min(100, Math.round((res / dur) * 100)) : 0;
+    const sub = book ? ((it.authors || []).map((x) => x && x.name).filter(Boolean).join(', ') || it.publisher || '') : (it.publisher || '');
+    const data = book ? `data-a="playitem" data-uri="${esc(it.uri)}" data-t="audiobook" data-n="${esc(it.name)}"` : `data-a="podopen" data-id="${esc(it.item_id)}" data-p="${esc(it.provider || 'library')}" data-n="${esc(it.name)}"`;
+    return `<button class="tile" ${data}>
+      <span class="img" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt=""${book ? '' : ` data-pod="${esc(it.name)}"`}>` : `<span class="ticon">${book ? I.book : I.podcast}</span>`}${book ? `<span class="tplay">${I.play}</span>` : ''}${pct ? `<span class="tprog"><i style="width:${pct}%"></i></span>` : ''}</span>
+      <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
+  }
+  _htmlPodcasts() {
+    const P = this._pod;
+    if (P.show) {
+      const sh = P.show, key = (sh.provider || 'library') + '/' + sh.item_id, c = (P.eps || {})[key];
+      const img = this._imgOf(sh) || this._podArt(sh.name);
+      const eps = c ? c.list : null, n = P.epN || 60;
+      const latest = eps && eps[0];
+      const rows = !eps ? '<div class="loading">Loading episodes…</div>'
+        : c.err ? `<p class="muted">Couldn’t load the episodes: ${esc(c.err)}</p>`
+        : !eps.length ? '<p class="muted">No episodes yet.</p>'
+        : `<div class="eps">${eps.slice(0, n).map((x) => {
+            const left = x.dur && x.resume && !x.played ? Math.max(0, x.dur - x.resume) : 0;
+            const pct = left ? Math.min(100, Math.round((x.resume / x.dur) * 100)) : 0;
+            const meta = [ageLabel(x.date), x.played ? 'Played' : left ? lenLabel(left) + ' left' : lenLabel(x.dur)].filter(Boolean).join(' · ');
+            return `<button class="erow ${x.played ? 'played' : ''}" data-a="epplay" data-uri="${esc(x.uri)}" data-n="${esc(x.name)}">
+              <span class="eplay">${x.played ? I.check : I.play}</span>
+              <span class="qtxt"><b>${esc(x.name)}</b><small>${esc(meta)}</small>${pct ? `<span class="eprog"><i style="width:${pct}%"></i></span>` : ''}</span></button>`;
+          }).join('')}</div>${eps.length > n ? `<div class="morewrap"><button class="pill" data-a="epmore">Show more episodes (${eps.length - n} more)</button></div>` : ''}`;
+      return `<div class="libhead"><button class="pill sm" data-a="podback">${I.back}<span>Podcasts</span></button></div>
+        <section class="pshow">
+          <span class="pimg" style="background:${gradFor(sh.name)}">${img ? `<img src="${esc(img)}" alt="" data-pod="${esc(sh.name)}">` : I.podcast}</span>
+          <div class="ptxt"><h3>${esc(sh.name)}</h3>${sh.publisher && sh.publisher.toLowerCase() !== String(sh.name).toLowerCase() ? `<span class="muted">${esc(sh.publisher)}</span>` : ''}
+            ${latest ? `<div class="row wrap"><button class="pill green" data-a="epplay" data-uri="${esc(latest.uri)}" data-n="${esc(latest.name)}">${I.play}<span>Play the latest episode</span></button></div>` : ''}</div>
+        </section>
+        <span class="sec">Episodes · newest first · tap to play</span>${rows}`;
+    }
+    const tab = P.tab === 'books' && this._bookCount ? 'books' : 'podcasts';
+    const items = tab === 'books' ? P.books : P.shows;
+    if (!items) this._loadPods(tab);
+    const tabs = this._bookCount && this._podCount !== 0
+      ? `<div class="row"><button class="pill sm ${tab === 'podcasts' ? 'sel' : ''}" data-a="podtab" data-s="podcasts">${I.podcast}<span>Podcasts</span></button><button class="pill sm ${tab === 'books' ? 'sel' : ''}" data-a="podtab" data-s="books">${I.book}<span>Audiobooks</span></button></div>` : '';
+    const head = `<div class="libhead"><span class="sec">${tab === 'books' ? 'Audiobooks · tap to play or pick up where you stopped' : 'Your podcasts · tap a show for its episodes'}</span>${tabs}</div>`;
+    if (!items) return head + '<div class="loading">Loading…</div>';
+    if (!items.length) return head + `<p class="muted">${tab === 'books' ? 'No audiobooks in Music Assistant yet.' : 'No podcasts yet. Add shows in Music Assistant, or find them with Search.'}</p>`;
+    return head + `<div class="grid">${items.map((it) => this._ptile(it, tab === 'books')).join('')}</div>`;
+  }
+  _playEp(uri, name) {
+    const P = this._player;
+    if (!P) { this._toast('Choose a speaker first', true); this._view = 'speakers'; this._renderAll(); return; }
+    this._playItem(uri, 'podcast_episode', name);
+    this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
+  }
+
+  /* ---------------- transcripts (podcast episodes) ---------------- */
+  /* transcripts (default true): a Transcript button in place of Lyrics for episodes that publish one; it follows the episode like lyrics. */
+  _htmlTranscript(uri) {
+    const key = 'tr|' + uri, L = this._lyrCache[key];
+    const wrap = (inner, cls) => `<div class="lyrbox tr ${cls || ''}" data-k="${esc(key)}">${inner}</div>`;
+    if (!L) { this._loadTranscript(uri); return wrap('<p class="lyrmsg">Finding the transcript…</p>'); }
+    if (L.lines) return wrap(`<div class="lyrin">${L.lines.map((x, i) => `<p class="ll" data-a="lseek" data-t="${x.t}" data-i="${i}">${x.who ? `<span class="who">${esc(x.who)}</span>` : ''}${esc(x.text)}</p>`).join('')}</div>`);
+    if (L.plain) return wrap(`<div class="lyrin">${L.plain.map((t) => `<p class="ll">${esc(t) || '&nbsp;'}</p>`).join('')}</div>`, 'plain');
+    return wrap('<p class="lyrmsg">' + (L.error ? 'Couldn’t load the transcript' : 'No transcript for this episode') + '</p>');
+  }
+  async _loadTranscript(uri) {
+    const key = 'tr|' + uri;
+    if (this._lyrBusy === key) return;
+    this._lyrBusy = key;
+    let res = { none: true };
+    const m = /^([^:]+):\/\/podcast_episode\/(.+)$/.exec(uri || '');
+    if (m) {
+      try {
+        const r = await this._ma('music/podcasts/podcast_episode_transcript', { item_id: m[2], provider_instance_id_or_domain: m[1] });
+        const cues = Array.isArray(r) ? r[1] : r && (r.cues || r.transcript_cues);
+        const text = Array.isArray(r) ? r[0] : r && (r.text || r.transcript);
+        if (Array.isArray(cues) && cues.length) {
+          let last = null;
+          const lines = cues.map((c) => {
+            const who = c && c.speaker && c.speaker !== 'null' ? String(c.speaker) : '';
+            const t = String((c && c.text) || '').trim(); if (!t) return null;
+            const out = { t: +c.start || 0, text: t, who: who && who !== last ? who : '' };
+            if (who) last = who;
+            return out;
+          }).filter(Boolean);
+          if (lines.length) res = { lines };
+        }
+        if (!res.lines && text && text !== 'null') res = { plain: String(text).split(/\r?\n/) };
+      } catch (e) { res = { error: true }; }
+    }
+    this._lyrCache[key] = res;
+    if (this._lyrBusy === key) this._lyrBusy = null;
+    const box = this.shadowRoot.querySelector('.art.lyr');
+    if (box && this._view === 'now') { box.innerHTML = this._htmlTranscript(uri); this._lyrIdx = -2; this._tickLyrics(true); }
+  }
+
+  /* ---------------- search helpers ---------------- */
+  _recent() { return lsGet('maep.recent', []); }
+  _remember(q) {
+    q = String(q || '').trim(); if (q.length < 2) return;
+    lsSet('maep.recent', [q].concat(this._recent().filter((x) => x.toLowerCase() !== q.toLowerCase())).slice(0, 8));
+  }
+  /* Library names for "did you mean" (loaded once, kept 30 minutes). */
+  async _libIndex() {
+    if (this._fz && Date.now() - this._fz.at < 1800000) return this._fz.list;
+    if (this._fzBusy) return this._fzBusy;
+    this._fzBusy = (async () => {
+      const list = [];
+      await Promise.all(['artist', 'album', 'playlist', 'radio'].map(async (t) => {
+        try {
+          const r = await this._svc('music_assistant', 'get_library', { config_entry_id: this._maEntry, media_type: t, limit: 1000, order_by: 'sort_name' }, null, true);
+          ((r && r.items) || []).forEach((it) => {
+            const extra = t === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
+            const words = fzWords(it.name + ' ' + extra);
+            list.push({ it, t, words, joined: words.join(' ') });
+          });
+        } catch (e) { /* skip that kind */ }
+      }));
+      this._fz = { at: Date.now(), list }; this._fzBusy = null;
+      return list;
+    })();
+    return this._fzBusy;
+  }
+  async _fuzzy(q, type) {
+    const qw = fzWords(q); if (!qw.length) return [];
+    const list = await this._libIndex(), phrase = qw.join(' ');
+    return list.filter((x) => type === 'all' || x.t === type).map((x) => ({ x, sc: fzScore(qw, phrase, x.words, x.joined) }))
+      .filter((h) => h.sc > 0).sort((a, b) => b.sc - a.sc).slice(0, 8).map((h) => h.x.it);
+  }
+
   /* ---------------- sleep timer ---------------- */
   /* Music Assistant's own sleep timer: the speaker stops by itself, even with no screen open. */
   _sleepShow() { return this._config.sleep_timer !== false && !!this._mqEntry && !!this._player && !this._config.display_only; }
@@ -1842,13 +2303,22 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'view':
         this._setFs(false); this._view = b.dataset.v; this._focusSearch = this._view === 'search';
         if (this._view === 'discover' && this._disc) this._disc.genre = null;
+        if (this._view === 'podcasts') this._pod.show = null;
         if (this._view === 'speakers' && (!this._playersAt || Date.now() - this._playersAt > 30000)) this._loadPlayers().then(() => { if (this._view === 'speakers') this._renderView(); });
         this._renderAll(); if (this._view === 'now') this._loadQueue();
         break;
-      case 'playpause': if (P) { const ps = this._st(P), starting = !ps || ps.state !== 'playing'; this._do((starting ? this._prep(P) : Promise.resolve()).then(() => this._svc('media_player', 'media_play_pause', {}, tgt))); } break;
+      case 'playpause': if (P) {
+        /* Send what the button shows (not a toggle), so a quick second tap can't undo the first before HA catches up. */
+        const ps = this._st(P), starting = !this._isPlaying(ps);
+        this._opt = { e: P, play: starting, at: Date.now() };
+        if (starting) delete this._pz[P]; else { this._pz[P] = Date.now(); this._pzPos[P] = ps ? this._posNow(ps) : 0; }
+        delete this._stopAt[P];
+        this._sig = null; this._onHass();
+        this._do((starting ? this._prep(P) : Promise.resolve()).then(() => this._svc('media_player', starting ? 'media_play' : 'media_pause', {}, tgt)));
+      } break;
       case 'next': if (P) this._do(this._svc('media_player', 'media_next_track', {}, tgt)); break;
       case 'prev': if (P) this._do(this._svc('media_player', 'media_previous_track', {}, tgt)); break;
-      case 'stop': this._lastMeta = null; if (P) this._do(this._svc('media_player', 'media_stop', {}, tgt), 'Stopped'); break;
+      case 'stop': this._lastMeta = null; if (P) { this._stopAt[P] = Date.now(); delete this._pz[P]; this._opt = null; this._queue = []; this._sig = null; this._onHass(); this._renderTray(); this._do(this._svc('media_player', 'media_stop', {}, tgt), 'Stopped'); } break;
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
       case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
@@ -1904,7 +2374,7 @@ class MAEasyPlayerCard extends HTMLElement {
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
       case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: this._queueEnt || P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), 'Queue cleared'); break;
-      case 'qplay': this._do(this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id }))); break;
+      case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
       case 'genre': this._openGenre(b.dataset.id); break;
@@ -1912,14 +2382,28 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
         if (!P) { this._toast('Choose a speaker first', true); this._view = 'speakers'; this._renderAll(); break; }
-        this._do(this._prep(P).then(() => this._playUri(b.dataset.uri, b.dataset.t, 'replace', tgt)), 'Playing ' + b.dataset.n);
+        if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
+        this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
         this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
         break;
       }
       case 'enqueue': if (P) {
         const nx = b.dataset.q === 'next';
-        this._do(this._svc('music_assistant', 'play_media', { media_id: b.dataset.uri, media_type: 'track', enqueue: nx ? 'next' : 'add' }, tgt).then(() => setTimeout(() => this._loadQueue(), 1000)), nx ? b.dataset.n + ' plays next' : 'Added ' + b.dataset.n + ' to the queue');
+        this._playItem(b.dataset.uri, 'track', b.dataset.n, nx ? 'next' : 'add').then(() => setTimeout(() => this._loadQueue(), 1000));
       } break;
+      case 'fav': this._favToggle(); break;
+      case 'libfav': { const v = this._view; this._libFav[v] = !this._libFav[v]; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
+      case 'power': this._powerSet(b.dataset.e); break;
+      case 'skip': if (P) { const ss = this._st(P), d = +ss.attributes.media_duration || 0; let to = this._posNow(ss) + (+b.dataset.d); to = Math.max(0, d ? Math.min(d - 1, to) : to); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(to) }, tgt)); } break;
+      case 'transcript': this._trOn = !this._trOn; lsSet('maep.transcript', this._trOn); this._renderView(); break;
+      case 'podtab': this._pod.tab = b.dataset.s; this._renderPods(); break;
+      case 'podopen': this._openShow(b.dataset.id, b.dataset.p || 'library', b.dataset.n); break;
+      case 'podback': this._pod.show = null; this._renderPods(); this._$('.view').scrollTop = 0; break;
+      case 'epplay': this._playEp(b.dataset.uri, b.dataset.n); break;
+      case 'epmore': this._pod.epN = (this._pod.epN || 60) + 100; this._renderPods(); break;
+      case 'recent': { const q = b.dataset.q; this._search.q = q; const inp = this.shadowRoot.getElementById('maep-q'); if (inp) inp.value = q; this._runSearch(); break; }
+      case 'recentdel': lsSet('maep.recent', this._recent().filter((x) => x !== b.dataset.q)); this._refreshResults(); break;
+      case 'recentclear': lsSet('maep.recent', []); this._refreshResults(); break;
       case 'qup': case 'qdown': {
         const id = b.dataset.id, i = this._queue.findIndex((x) => x.queue_item_id === id), j = a === 'qup' ? i - 1 : i + 1;
         if (i < 0 || j < 0 || j >= this._queue.length) break;
@@ -1935,7 +2419,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'stype': this._search.type = b.dataset.s; this._focusSearch = false;
         this.shadowRoot.querySelectorAll('[data-a="stype"]').forEach((x) => x.classList.toggle('sel', x === b));
         this._runSearch(); break;
-      case 'pick': this._manualAt = Date.now(); this._player = b.dataset.e; lsSet('maep.player', this._player); this._sig = null; this._queue = []; this._view = 'now'; this._renderAll(); this._loadQueue(); break;
+      case 'pick': this._manualAt = Date.now(); this._pz = {}; this._opt = null; this._player = b.dataset.e; lsSet('maep.player', this._player); this._sig = null; this._queue = []; this._view = 'now'; this._renderAll(); this._loadQueue(); break;
       case 'join': if (P) this._do(this._svc('media_player', 'join', { group_members: [b.dataset.e] }, tgt), 'Added ' + this._name(b.dataset.e)); break;
       case 'unjoin': this._do(this._svc('media_player', 'unjoin', {}, { entity_id: b.dataset.e }), 'Removed ' + this._name(b.dataset.e)); break;
       case 'ungroup': { const added = this._addedMembers(P); if (added.length) this._do(this._svc('media_player', 'unjoin', {}, { entity_id: added }), 'Ungrouped'); break; }
@@ -2283,6 +2767,55 @@ img.broken{display:none}
 /* 2.7.2: the bottom margin lets the last item (e.g. the bottom speaker) scroll up clear of the floating now-playing bar. */
 .mini{position:sticky;bottom:96px;z-index:4;margin-bottom:96px}
 }
+/* 2.11.0: favorites heart, power buttons, podcasts, recent searches */
+.ttl{display:flex;align-items:flex-start;gap:14px}
+.ttl .title{flex:1;min-width:0}
+.favbtn{flex:none;width:56px;height:56px;margin-top:2px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:rgba(236,240,255,.8);display:flex;align-items:center;justify-content:center}
+.favbtn svg{width:28px;height:28px}
+.favbtn.on{color:#FB7185;border-color:rgba(251,113,133,.55);background:rgba(251,113,133,.16)}
+:host(.fs) .favbtn,:host(.display) .favbtn{display:none}
+.sq.dim{opacity:.3;pointer-events:none}
+.art>svg{color:rgba(255,255,255,.75)}
+.ticon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.82)}
+.ticon svg{width:42%;height:42%}
+.tprog{position:absolute;left:10px;right:10px;bottom:10px;height:5px;border-radius:9px;background:rgba(0,0,0,.5);overflow:hidden}
+.tprog i,.eprog i{display:block;height:100%;background:var(--g)}
+.pwr{flex:none;width:44px;height:44px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--mut);display:flex;align-items:center;justify-content:center}
+.pwr svg{width:20px;height:20px}
+.pwr.on{color:var(--g);border-color:rgba(74,222,128,.55);background:rgba(74,222,128,.14)}
+.pshow{display:flex;gap:22px;align-items:center;padding:18px;border-radius:30px;border:var(--bd);background:var(--glass)}
+.pimg{position:relative;flex:none;width:160px;height:160px;border-radius:22px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pimg svg{width:64px;height:64px;color:#fff}
+.ptxt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ptxt h3{margin:0;font-size:30px;font-weight:600;line-height:1.1}
+.ptxt .muted{margin:0}
+.eps{display:flex;flex-direction:column;gap:8px}
+.erow{display:flex;align-items:center;gap:14px;width:100%;min-height:66px;padding:8px 12px;border-radius:18px;border:none;background:rgba(255,255,255,.05);text-align:left}
+.erow .qtxt{flex:1}
+.erow .qtxt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.eplay{flex:none;width:44px;height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:rgba(74,222,128,.14);color:var(--g)}
+.eplay svg{width:20px;height:20px}
+.erow.played{opacity:.6}
+.erow.played .eplay{background:rgba(255,255,255,.08);color:var(--mut)}
+.eprog{display:block;margin-top:6px;height:4px;width:100%;max-width:280px;border-radius:9px;background:rgba(255,255,255,.14);overflow:hidden}
+.recent{display:flex;flex-direction:column;gap:6px}
+.rrow{display:flex;align-items:center;gap:6px;border-radius:16px;background:rgba(255,255,255,.05)}
+.rmain{flex:1;min-width:0;display:flex;align-items:center;gap:14px;height:52px;padding:0 14px;border:none;background:transparent;text-align:left;font-size:17px}
+.rmain svg{width:20px;height:20px;color:var(--mut);flex:none}
+.rmain span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.askhint{white-space:pre-line}
+.who{display:block;font-size:.5em;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#86EFAC;margin-bottom:2px}
+.lyrbox.tr .ll{font-size:24px}
+@media (max-width:700px){
+.favbtn{width:44px;height:44px;margin-top:0}.favbtn svg{width:22px;height:22px}
+.pshow{flex-direction:column;align-items:flex-start;padding:14px;gap:14px}
+.pimg{width:120px;height:120px}
+.ptxt h3{font-size:22px}
+.lyrbox.tr .ll{font-size:18px}
+.pwr{width:40px;height:40px}
+}
+
 `;
 
 /* ---------- Visual editor ----------
@@ -2293,7 +2826,8 @@ img.broken{display:none}
  */
 const MAEP_ED_DEFAULTS = {
   show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
-  show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_search: true,
+  show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_podcasts: true, show_search: true,
+  favorites: true, power_buttons: true, transcripts: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
   instant_mix: true, equalizer: true, sleep_timer: true, queue_settings: true, mix_size: 50, mix_provider: 'plex',
   discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
@@ -2318,7 +2852,11 @@ const MAEP_ED_LABELS = {
   show_artists: 'Artists',
   show_albums: 'Albums',
   show_radio: 'Radio',
+  show_podcasts: 'Podcasts (and audiobooks)',
   show_search: 'Search',
+  favorites: 'Show the favorite heart and Favorites filter',
+  power_buttons: 'Show power buttons on the Speakers screen',
+  transcripts: 'Show the Transcript button for podcast episodes',
   fullscreen: 'Allow full screen',
   fullscreen_idle: 'Go full screen after no touches for',
   fullscreen_return: 'After leaving full screen, wait before going back',
@@ -2347,6 +2885,10 @@ const MAEP_ED_LABELS = {
 };
 const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
+  show_podcasts: 'Shows by itself once Music Assistant has podcasts or audiobooks.',
+  favorites: 'A heart on Now Playing marks the song or station as a Music Assistant favorite; library pages get a Favorites filter. Needs Music Assistant Queue Actions.',
+  power_buttons: 'Only for speakers with a power control set in Music Assistant (Settings → Players → the speaker), such as a receiver or TV.',
+  transcripts: 'Appears in place of Lyrics for episodes that publish a transcript, and follows along like lyrics.',
   equalizer: 'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.',
   sleep_timer: 'A moon button left of the volume: music stops by itself after 15–90 minutes, using Music Assistant’s own timer. Needs Music Assistant Queue Actions.',
   queue_settings: 'Switches at the top of Up next for Music Assistant’s Smart fades (crossfade) and Autoplay. Needs Music Assistant Queue Actions.',
@@ -2432,8 +2974,9 @@ class MAEasyPlayerCardEditor extends HTMLElement {
           { name: 'fullscreen_return', selector: num(0, 3600, 1, 's') },
         ] : []),
       ] },
-      { type: 'expandable', name: 'maep_lyrics', flatten: true, title: 'Lyrics', icon: 'mdi:microphone-variant', schema: [
+      { type: 'expandable', name: 'maep_lyrics', flatten: true, title: 'Lyrics and transcripts', icon: 'mdi:microphone-variant', schema: [
         { name: 'lyrics', selector: { boolean: {} } },
+        { name: 'transcripts', selector: { boolean: {} } },
         ...(c.lyrics ? [
           { name: 'lyrics_entity', selector: { entity: { domain: 'input_boolean' } } },
           { name: 'lyrics_offset', selector: num(-10, 10, 0.5, 's') },
@@ -2441,6 +2984,8 @@ class MAEasyPlayerCardEditor extends HTMLElement {
       ] },
       { type: 'expandable', name: 'maep_features', flatten: true, title: 'Playback features', icon: 'mdi:playlist-music', schema: [
         { name: 'save_playlist', selector: { boolean: {} } },
+        { name: 'favorites', selector: { boolean: {} } },
+        { name: 'power_buttons', selector: { boolean: {} } },
         { name: 'equalizer', selector: { boolean: {} } },
         { name: 'sleep_timer', selector: { boolean: {} } },
         { name: 'queue_settings', selector: { boolean: {} } },

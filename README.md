@@ -32,6 +32,20 @@ What that means for you:
 
 ---
 
+## What's new in 2.11.0
+
+- **Podcasts and audiobooks.** A new **Podcasts** menu button shows the shows in your Music Assistant library. Tap a show for its episodes, newest first, with how much is left on ones you started, or tap **Play the latest episode**. Audiobooks get their own tab, with a bar showing how far you got. The button appears by itself once Music Assistant has podcasts or audiobooks (`show_podcasts: false` hides it). Search has a **Podcasts** filter too, so you can find a new show and open it straight from the results.
+- **Back 10 / Ahead 30** in place of shuffle and repeat while an episode or audiobook plays. Lyrics and Instant mix are hidden for them.
+- **Transcripts.** Episodes that publish a transcript get a **Transcript** button in place of Lyrics. It follows along like lyrics, shows who is speaking, and you can tap a line to jump there (`transcripts: false` hides it).
+- **Favorites.** A heart beside the song title on Now Playing marks the song (or the station) as a Music Assistant favorite. Playlists, Artists, Albums and Radio have a **Favorites** button that shows only your favorites (`favorites: false` hides both).
+- **Power buttons.** On the Speakers screen, speakers that Music Assistant can switch on and off (a power control set in Music Assistant, such as a receiver or TV through Home Assistant) get a power button, and show "Off" when they're off (`power_buttons: false` hides them).
+- **Clearer messages when something won't play.** Instead of a short pop-up, a box explains what happened in plain words, for example that a station needs adding to the library again (SiriusXM changed its station IDs in Music Assistant 2.11) or that a speaker didn't switch on, with Music Assistant's own message below.
+- **Tidier radio.** Some stations (iHeart's, for example) send coded lines like `text="Song" song_spot="M"…`. The card now shows just the artist and song. Talk stations that send only the show's name show the show as the title with the station under it. Stations with no logo show a radio picture, and shuffle and repeat are faded on live radio, where they don't do anything.
+- **Better search.** Your own library's matches come first in each row. If nothing in your library matches (a typo, or a different spelling), close matches from your library show on top under "did you mean" ("beetles" finds the Beatles). The search box remembers your last 8 searches: they show when the box is empty, and tapping one searches it again.
+- **Pause on a speaker group stays paused.** Music Assistant reports a paused group as stopped, so the card used to jump to another playing speaker and leave the Pause button up. Now a pause made in the card keeps the song on screen as "Paused on …" with a Play button, until it plays again, you press Stop or pick another speaker. The play/pause button also switches the moment you tap it instead of after 2–3 seconds, and Stop shows "Nothing playing" straight away.
+
+Favorites, power buttons, podcasts, audiobooks and transcripts need Music Assistant Queue Actions (`mass_queue`).
+
 ## What's new in 2.10.1
 
 - **Works with Music Assistant Queue Actions (`mass_queue`) 1.0.0 and Music Assistant 2.11.** `mass_queue` 1.0.0 changed how it hands Music Assistant's answers back to the card, so after updating it the card got empty answers: Up next (when read straight from Music Assistant), sync groups on the Speakers screen, the Sound button's on/off state, Discover, Instant mix, the sleep timer, the Smart fades/Autoplay switches, Save queue and This device stopped working. The card now reads both the old and the new format, so it works with any `mass_queue` version.
@@ -161,6 +175,8 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - **LIVE** in place of the progress bar on radio stations
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
 - **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
+- **Favorites:** a heart beside the title marks the song or station as a Music Assistant favorite
+- **Podcasts and audiobooks:** Back 10 / Ahead 30 buttons, and a **Transcript** for episodes that publish one
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
 - **Follows the music:** when a speaker starts playing music from Music Assistant, the card switches to it automatically (unless you picked a speaker yourself in the last 2 minutes)
 
@@ -168,14 +184,16 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 
 - **Discover:** genre tiles (tap for albums, or the shuffle icon to play the genre) and Music Assistant's suggestion rows, scrolling sideways
 - Playlists, Artists, Albums and Radio from your Music Assistant library
-- Sort A–Z, Recently played or Most played
-- Search across your library and providers, with filters; songs have **Play next** and **+** to add to the end of the queue
+- Sort A–Z, Recently played or Most played, or show only your **Favorites**
+- **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some
+- Search across your library and providers, with filters; your library comes first, close matches catch typos, and recent searches are one tap away. Songs have **Play next** and **+** to add to the end of the queue
 
 **Speakers and grouping**
 
 - Tap the speaker name at the top to open the Speakers screen, then **Select** a speaker to control it
 - **Add / Remove** speakers to build a group; only speakers Music Assistant says can group together are offered, the rest show "Can't group"
 - **Move music here** transfers the queue to another speaker
+- **Power button** for speakers Music Assistant can switch on and off
 - **Ungroup all** in one tap
 - **One-tap groups:** group some speakers, tap "Save as one-tap group", and it becomes a button (long-press to delete). You can also define groups in the card config.
 - **Stop all music** button on every screen (can be hidden)
@@ -197,7 +215,7 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 | Requirement | Needed for |
 |---|---|
 | Home Assistant with the **Music Assistant** integration | Everything (required) |
-| **Music Assistant Queue Actions** (`mass_queue`) custom integration | The Up next tray, Instant mix, the Discover page, and accurate "can this speaker group?" checks. Optional: the rest of the card works without it. |
+| **Music Assistant Queue Actions** (`mass_queue`) custom integration | The Up next tray, Instant mix, the Discover page, favorites, power buttons, podcasts and audiobooks, and accurate "can this speaker group?" checks. Optional: the rest of the card works without it. |
 | A music provider in Music Assistant that offers **similar tracks** (Plex by default) | Instant mix only |
 | Music Assistant 2.7 or newer, a Music Assistant **access token**, and `mass_queue` | This device as a speaker (experimental) only |
 
@@ -218,7 +236,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.10.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.11.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -337,6 +355,10 @@ include:
 | `min_art_width` | number | `400` | Album art narrower than this (in pixels) is swapped for a sharper copy from iTunes or MusicBrainz / Cover Art Archive when the artist matches. Mainly helps SiriusXM and other live radio. `0` turns it off. |
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
+| `favorites` | boolean | `true` | Shows the heart beside the title on Now Playing and the **Favorites** button on the library pages. Needs `mass_queue`. |
+| `power_buttons` | boolean | `true` | Shows a power button on the Speakers screen for speakers with a power control in Music Assistant. Needs `mass_queue`. |
+| `show_podcasts` | boolean | auto | The **Podcasts** menu button shows by itself once Music Assistant has podcasts or audiobooks. `false` hides it; `true` shows it even before. Needs `mass_queue`. |
+| `transcripts` | boolean | `true` | Shows the **Transcript** button for podcast episodes that publish one. On `display_only` views a transcript shows while `lyrics_entity` is on. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
 | `this_device` | boolean | `false` | **Experimental.** Adds a **This phone / This browser** row to the Speakers screen, to use the device showing the card as a speaker. See [This device as a speaker (experimental)](#this-device-as-a-speaker-experimental). |
 | `ma_token` | string | none | Music Assistant access token for `this_device`. Leave it out and each device asks once and keeps the token to itself (recommended: a token in the card config can be read by anyone who can edit the dashboard). |
@@ -383,6 +405,9 @@ Other things to know:
 - **Lyrics** depend on LRCLIB having the song. Live versions, remasters and less-known tracks sometimes have only plain lyrics, or none. Timing follows the position your speaker reports, so it can drift a little on some speakers and groups (see `lyrics_offset`).
 - **Sound (equalizer):** Music Assistant restarts the music for a second when sound settings change, so the card saves about a second after you stop moving a slider. When speakers play as a group, Music Assistant uses each speaker's sound settings only in Universal groups or when the speakers play over AirPlay, Squeezelite or Sendspin. Groups over other protocols (for example Chromecast or Sonos) play without them.
 - **Sleep timer** follows the speaker you set it on. For a group, set it on the group. The minutes shown are checked with Music Assistant about once a minute, so a timer set from another app can take a minute to show.
+- **Favorites** are Music Assistant's. A song playing from a streaming service is marked on that service's copy, so it can take a moment to show under Favorites on the library pages.
+- **Transcripts** only show for episodes whose show publishes one. Many shows don't.
+- **Episodes and audiobooks** pick up where you stopped because Music Assistant remembers the spot. The time left shown on the Podcasts page is as of when the page loaded.
 - **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---
