@@ -602,6 +602,15 @@ class MAEasyPlayerCard extends HTMLElement {
       if (e.key !== 'Enter' || !e.target || e.target.id !== 'maep-q') return;
       e.preventDefault(); clearTimeout(this._searchT); this._remember(e.target.value); e.target.blur(); this._runSearch();
     });
+    root.addEventListener('change', ({ target }) => {
+      if (!target.matches('input.volume-range')) return;
+      const value = Number(target.value) / 100;
+      if (target.dataset.ve) this._do(this._volSet(target.dataset.ve, value));
+      else {
+        const group = this._groupVolumes();
+        if (group.length) this._do(this._setGroupVolume(group, value));
+      }
+    });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
@@ -932,18 +941,126 @@ class MAEasyPlayerCard extends HTMLElement {
     return this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: e });
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
-  _muted() {
+  _muteTarget(player) {
+    const mapped = this._volEnt(player);
+    for (const entity of new Set([mapped, player])) {
+      const state = this._st(entity);
+      if (!state || entity.startsWith('input_number.') || ['unknown', 'unavailable'].includes(state.state)) continue;
+      const a = state.attributes;
+      if (a.supported_features == null || (a.supported_features & 8) || typeof a.is_volume_muted === 'boolean') return entity;
+    }
+    return null;
+  }
+
+  _muted(player = this._player, e = this._volEnt(player)) {
     /* mute_states: { player: input_boolean } shows mute from a helper (e.g. a soundbar muted by IR). */
-    const msE = (this._config.mute_states || {})[this._player], ms = msE && this._st(msE);
+    const msE = (this._config.mute_states || {})[player], ms = msE && this._st(msE);
     if (ms) return ms.state === 'on';
-    const e = this._volEnt(this._player), v = this._st(e);
+    const v = this._st(e);
     if (v && typeof v.attributes.is_volume_muted === 'boolean') return v.attributes.is_volume_muted;
     return !!(this._muteLocal || {})[e];
   }
-  _extraVols() {
-    return (this._config.chips || []).filter((c) => c.volume_entity && this._chipVis(c) && this._chipOn(c) && this._st(c.volume_entity))
+  _extraVols(group = this._groupVolumes()) {
+    const rows = (this._config.chips || []).filter((c) => c.volume_entity && this._chipVis(c) && this._chipOn(c) && this._st(c.volume_entity))
       .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || 'Zone', vol: Math.round(this._volLevel(c.volume_entity) * 100) }));
+    const targets = new Set(group.map(x => x.entity));
+    return group.concat(rows.filter(x => !targets.has(x.entity)));
   }
+
+  _groupMembers() {
+    const player = this._player, selected = this._st(player);
+    if (!selected) return [];
+    const members = new Set([player, ...this._baseMembers(player), ...(selected.attributes.group_members || [])]);
+    return members.size > 1 ? [...members].filter(m => !this._isGroupEnt(m)) : [];
+  }
+
+  _groupMuteInfo() {
+    const members = this._groupMembers();
+    if (!members.length) return null;
+    const key = 'maep.mute.' + JSON.stringify(members.slice().sort());
+    const saved = lsGet(key, null) || this._muteSnapshots?.get(key);
+    const targets = new Map(), missing = [];
+    for (const member of members) {
+      const script = (this._config.mute_scripts || {})[member];
+      const entity = this._muteTarget(member);
+      if (!script && !entity) { missing.push(this._name(member)); continue; }
+      const id = script || entity;
+      if (!targets.has(id)) targets.set(id, { id, script, entity: entity || this._volEnt(member),
+        muted: this._muted(member, entity || this._volEnt(member)) });
+    }
+    const items = [...targets.values()];
+    const restore = !!saved || (items.length > 0 && items.every(x => x.muted));
+    return { key, saved, items, missing, restore };
+  }
+
+  async _toggleGroupMute(info) {
+    if (this._groupMuteBusy) return;
+    const { key, saved, items, missing, restore } = info;
+    if (!items.length) throw new Error('No group members support mute');
+    this._groupMuteBusy = true;
+    this._muteSnapshots ||= new Map();
+    const remember = value => {
+      if (value) this._muteSnapshots.set(key, value);
+      else this._muteSnapshots.delete(key);
+      lsSet(key, value);
+    };
+    if (!restore) remember(Object.fromEntries(items.map(x => [x.id, x.muted])));
+    try {
+      const results = await Promise.allSettled(items.map(async x => {
+        if (saved && typeof saved[x.id] !== 'boolean') return;
+        const want = saved ? saved[x.id] : !restore;
+        // Scripts toggle, so never run them when already in the desired state.
+        if (x.muted === want && (x.script || !saved || want)) return;
+        if (x.script) await this._svc('script', 'turn_on', {}, { entity_id: x.script });
+        else await this._svc('media_player', 'volume_mute', { is_volume_muted: want }, { entity_id: x.entity });
+        this._muteLocal ||= {};
+        this._muteLocal[x.entity] = want;
+      }));
+      const failed = items.filter((_, i) => results[i].status === 'rejected');
+      if (restore && !failed.length && (!saved || Object.keys(saved).every(id => items.some(x => x.id === id)))) remember(null);
+      const problems = missing.concat(failed.map(x => x.id));
+      if (problems.length) throw new Error('Could not update mute for ' + problems.join(', '));
+    } finally {
+      this._groupMuteBusy = false;
+      this._sig = null;
+      if (this._view === 'now') this._renderView();
+    }
+  }
+
+  _groupVolumes() {
+    const rows = [], seen = new Set();
+    if (this._config.group_volume === false) return rows;
+    for (const member of this._groupMembers()) {
+      const entity = this._volEnt(member), state = this._st(entity);
+      if (seen.has(entity) || !state || ['unavailable', 'unknown'].includes(state.state)) continue;
+      const a = state.attributes;
+      if (!entity.startsWith('input_number.') && (!Number.isFinite(a.volume_level) ||
+          (a.supported_features != null && !(a.supported_features & 4)))) continue;
+      seen.add(entity);
+      const level = this._volLevel(entity);
+      const target = this._muteTarget(member);
+      const canMute = !!(target || (this._config.mute_scripts || {})[member]);
+      rows.push({ entity, member, canMute, muted: this._muted(member, target || entity), label: this._name(member), level, vol: Math.round(level * 100) });
+    }
+    return rows;
+  }
+  _groupMean(group) {
+    return group.reduce((sum, x) => sum + x.level, 0) / group.length;
+  }
+
+  _setGroupVolume(group, target) {
+    // Find a common offset, redistributing the remainder when speakers hit a limit.
+    const clamp = v => Math.max(0, Math.min(1, v));
+    const total = clamp(target) * group.length;
+    let lo = -1, hi = 1;
+    for (let i = 0; i < 32; i++) {
+      const mid = (lo + hi) / 2;
+      if (group.reduce((sum, x) => sum + clamp(x.level + mid), 0) < total) lo = mid;
+      else hi = mid;
+    }
+    return Promise.all(group.map(x => this._volSet(x.entity, clamp(x.level + hi))));
+  }
+
   _chipOn(c) { const s = this._st(c.entity); return !!s && (c.active_states || ['on']).includes(s.state); }
   /* A chip with show_for only appears when the selected speaker (or a speaker grouped with it) is in that list. */
   _chipVis(c) {
@@ -964,7 +1081,13 @@ class MAEasyPlayerCard extends HTMLElement {
   _renderView() {
     const v = this._view, el = this._$('.view');
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
-    if (v === 'now') el.innerHTML = this._htmlNow();
+    if (v === 'now') {
+      const old = el.querySelector('.member-volumes');
+      const top = old ? old.scrollTop : 0;
+      el.innerHTML = this._htmlNow();
+      const list = el.querySelector('.member-volumes');
+      if (list) list.scrollTop = top;
+    }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
@@ -1200,7 +1323,14 @@ class MAEasyPlayerCard extends HTMLElement {
     const kind = active ? m.kind || '' : '', live = active && this._isLive(s, m);
     const kicker = active ? (m.grace ? 'Loading next song on ' : playing ? 'Playing on ' : 'Paused on ') + this._groupLabel() : 'Nothing playing on ' + this._groupLabel();
     const rep = a.repeat || 'off';
-    const vol = Math.round(this._volLevel(this._volEnt(this._player), s) * 100);
+    const group = this._groupVolumes();
+    const muteInfo = this._groupMuteInfo();
+    const mainMuted = muteInfo ? muteInfo.restore : this._muted();
+    const groupKey = group.length ? JSON.stringify([this._player, ...group.map(x => x.entity).sort()]) : null;
+    if (this._openVolumeGroup !== groupKey) this._openVolumeGroup = null;
+    const expanded = !!this._openVolumeGroup;
+    const volumeRows = this._extraVols(group);
+    const vol = Math.round((group.length ? this._groupMean(group) : this._volLevel(this._volEnt(this._player), s)) * 100);
     const pic = active ? m.pic : null;
     const uri = active ? m.uri || a.media_content_id : '';
     if (uri && (this._favShow() || kind === 'episode')) this._itemPeek(uri);
@@ -1230,16 +1360,19 @@ class MAEasyPlayerCard extends HTMLElement {
           ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="Ahead 30 seconds" title="Ahead 30 seconds">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
           <button class="sq sm stopbtn" data-a="stop" aria-label="Stop">${I.stop}</button>
         </div>
-        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="Sleep timer${this._sleepLeft() ? ', ' + this._sleepLeft() + ' min left' : ''}" title="Sleep timer">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? 'Unmute' : 'Mute'}">${this._muted() ? I.volumeOff : I.volume}</button>
+        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="Sleep timer${this._sleepLeft() ? ', ' + this._sleepLeft() + ' min left' : ''}" title="Sleep timer">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}
+          ${group.length ? `<button type="button" class="volico group-toggle" data-a="toggle-volumes" data-group="${esc(groupKey)}" title="Individual speaker volumes" aria-expanded="${expanded}" aria-label="${expanded ? "Hide" : "Show"} individual speaker volumes"><ha-icon icon="mdi:speaker-multiple" aria-hidden="true"></ha-icon></button>` : ""}
+          <button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${mainMuted ? 'Unmute' : 'Mute'}">${mainMuted ? I.volumeOff : I.volume}</button>
           <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="Volume down">−</button>
-          <div class="volcol"><div class="vol" data-a="volset"><div class="volfill" style="width:${vol}%"></div></div></div>
+          <div class="volcol">${group.length ? `<input class="volume-range" type="range" min="0" max="100" value="${vol}" aria-label="Group average volume" title="Group · ${vol}%">` : `<div class="vol" data-a="volset"><div class="volfill" style="width:${vol}%"></div></div>`}</div>
           <button class="sq sm txt" data-a="vol" data-d="1" aria-label="Volume up">+</button>
-        </div>${this._extraVols().map((x) => `
-        <div class="volrow vol2"><span class="vlbl">${esc(x.label)}</span>
+        </div><div class="member-volumes">${volumeRows.slice(expanded ? 0 : group.length).map((x) => `
+        <div class="volrow vol2"><span class="vlbl" title="${esc(x.label)}">${esc(x.label)} · ${x.vol}%</span>
+          ${x.member ? `<button type="button" class="volico member-mute ${x.muted ? "muted" : ""}" data-a="mute" data-member="${esc(x.member)}" ${x.canMute ? "" : "disabled"} aria-label="${!x.canMute ? "Mute unavailable for" : x.muted ? "Unmute" : "Mute"} ${esc(x.label)}">${x.muted ? I.volumeOff : I.volume}</button>` : ""}
           <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume down">−</button>
-          <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}"><div class="volfill" style="width:${x.vol}%"></div></div></div>
+          <div class="volcol"><input class="volume-range" type="range" min="0" max="100" value="${x.vol}" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume"></div>
           <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume up">+</button>
-        </div>`).join('')}
+        </div>`).join('')}</div>
       </div>
       ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="Show menus">${I.collapse}</button>` : ''}
       <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${trOk ? `<button class="qbtn lyrbtn ${this._trOn ? 'lit' : ''}" data-a="transcript" aria-label="${this._trOn ? 'Hide transcript' : 'Show transcript'}">${I.transcript}<span>Transcript</span></button>` : ''}${this._config.lyrics && active && !kind ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? 'Hide lyrics' : 'Show lyrics'}">${I.lyrics}<span>Lyrics</span></button>` : ''}${active && a.media_content_id && !kind && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
@@ -1491,7 +1624,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + (this._groupMuteInfo()?.restore ?? this._muted()) + '#' + this._extraVols().map((x) => x.entity + ':' + x.label + ':' + (x.level ?? x.vol) + ':' + x.member + ':' + x.canMute + ':' + x.muted).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -2321,12 +2454,23 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'stop': this._lastMeta = null; if (P) { this._stopAt[P] = Date.now(); delete this._pz[P]; this._opt = null; this._queue = []; this._sig = null; this._onHass(); this._renderTray(); this._do(this._svc('media_player', 'media_stop', {}, tgt), 'Stopped'); } break;
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
-      case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
-        if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
-      case 'volset': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
-        if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
+      case 'toggle-volumes':
+        this._openVolumeGroup = this._openVolumeGroup === b.dataset.group ? null : b.dataset.group;
+        this._renderView();
+        this._$('.group-toggle')?.focus({ preventScroll: true });
+        break;
+      case 'vol':
+      case 'volset': {
+        if (!P) break;
+        const group = b.dataset.ve ? [] : this._groupVolumes();
+        const entity = b.dataset.ve || this._volEnt(P);
+        const current = group.length ? this._groupMean(group) : this._volLevel(entity);
+        const r = b.getBoundingClientRect();
+        const target = b.dataset.a === 'vol' ? current + Number(b.dataset.d) * this._config.volume_step / 100
+          : (e.clientX - r.left) / r.width;
+        this._do(group.length ? this._setGroupVolume(group, target) : this._volSet(entity, target));
+        break;
+      }
       case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
       case 'stopall': { this._lastMeta = null;
         const sc = this._config.stop_all_script;
@@ -2352,11 +2496,17 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'fs': this._setFs(true); break;
       case 'fsexit': this._setFs(false); break;
       case 'mute': if (P) {
+        if (this._groupMuteBusy) break;
+        const info = !b.dataset.member && this._groupMuteInfo();
+        if (info) { this._do(this._toggleGroupMute(info)); break; }
+        const player = b.dataset.member || P;
         /* mute_scripts: { player: script } runs a script instead (e.g. mute a receiver and a second zone together). */
-        const ms = (this._config.mute_scripts || {})[P];
+        const ms = (this._config.mute_scripts || {})[player];
         if (ms) { this._do(this._svc('script', 'turn_on', {}, { entity_id: ms })); this._sig = null; }
         else {
-          const ve = this._volEnt(P), want = !this._muted();
+          const ve = b.dataset.member ? this._muteTarget(player) : this._volEnt(player);
+          if (!ve) break;
+          const want = !this._muted(player, ve);
           this._muteLocal = this._muteLocal || {}; this._muteLocal[ve] = want;
           this._do(this._svc('media_player', 'volume_mute', { is_volume_muted: want }, { entity_id: ve }));
           this._sig = null; if (this._view === 'now') this._renderView();
@@ -2527,12 +2677,20 @@ img.broken{display:none}
 .bigplay{width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 30% 22%,#BBF7D0 0%,#4ADE80 55%,#15803D 100%);color:#06120A;display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px -6px var(--g)}
 .bigplay svg{width:56px;height:56px}
 .volrow{display:flex;align-items:center;gap:14px;margin-right:var(--endpad,0px)}
-.volcol{flex:1;display:flex;flex-direction:column;gap:6px}
+.volume-range{width:100%;margin:0;accent-color:var(--g);cursor:pointer;min-width:0}
+.volcol{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
 .vol{height:16px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer}
 .vollbl{font-size:14px;color:rgba(226,232,255,.7)}
 .volico{flex:none;display:flex;align-items:center;justify-content:center;padding:6px;margin:-6px;border:none;background:transparent;border-radius:12px;color:rgba(236,240,255,.8)}.volico.muted{color:var(--r)}.volico svg{width:30px;height:30px}
 .vlbl{flex:none;min-width:30px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(226,232,255,.7);line-height:1.1}
-.vol2{margin-top:-6px}
+.group-toggle[aria-expanded="true"]{color:var(--c)}
+.volico.member-mute svg{width:22px;height:22px}
+.member-mute:disabled{opacity:.35;cursor:default}
+.group-toggle:hover,.group-toggle:focus-visible{color:white}
+.member-volumes:empty{display:none}
+.member-volumes{max-height:clamp(60px,18vh,180px);overflow-y:auto;min-height:52px}
+.member-volumes .vlbl{width:32%;overflow-wrap:anywhere;letter-spacing:normal}
+.vol2{padding:4px 0}
 .npbtns{position:absolute;top:20px;right:20px;z-index:2;display:flex;gap:10px}
 .mixbtn{border-color:rgba(196,181,253,.5)!important}.mixbtn svg{color:#C4B5FD}
 .qbtn{height:48px;padding:0 18px 0 14px;border-radius:999px;border:1px solid rgba(139,233,255,.45);background:rgba(10,12,22,.55);color:#fff;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
