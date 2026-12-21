@@ -2326,8 +2326,33 @@ class MAEasyPlayerCard extends HTMLElement {
   _playEp(uri, name) {
     const P = this._player;
     if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
-    this._playItem(uri, 'podcast_episode', name);
+    this._playEpResume(P, uri, name);
     this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
+  }
+  /* Pick up where the episode was left (in any Music Assistant app): play_media starts at 0, so read the
+     episode's resume position first and seek there once the speaker is playing it. */
+  async _playEpResume(P, uri, name) {
+    let at = 0;
+    if (this._mqEntry) {
+      try {
+        const it = await this._ma('music/item_by_uri', { uri });
+        const res = (+(it && it.resume_position_ms) || 0) / 1000, dur = +(it && it.duration) || 0;
+        if (it && !it.fully_played && res > 10 && (!dur || res < dur - 15)) at = Math.floor(res);
+      } catch (e) { /* start from the beginning */ }
+    }
+    const before = String(((this._st(P) || {}).attributes || {}).media_content_id || '');
+    await this._playItem(uri, 'podcast_episode', name);
+    if (!at) return;
+    const id = String(uri).split('/').pop();
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const st = this._st(P), a = (st && st.attributes) || {};
+      const cid = String(a.media_content_id || '');
+      if (st && st.state === 'playing' && (cid.endsWith('/' + id) || (cid !== before && this._kindOf(st) === 'episode'))) {
+        try { await this._svc('media_player', 'media_seek', { seek_position: at }, { entity_id: P }); this._toast(T_('Continuing at {0}', fmt(at))); } catch (e) { /* leave it at the start */ }
+        return;
+      }
+    }
   }
 
   /* ---------------- transcripts (podcast episodes) ---------------- */
@@ -3467,7 +3492,7 @@ const MAEP_STRINGS = {
     // podcasts
     'Couldn’t load audiobooks': 'Hörbücher konnten nicht geladen werden', 'Couldn’t load podcasts': 'Podcasts konnten nicht geladen werden',
     'Loading episodes…': 'Lade Folgen …', 'Couldn’t load the episodes: {0}': 'Folgen konnten nicht geladen werden: {0}', 'No episodes yet.': 'Noch keine Folgen.',
-    'Played': 'Gehört', '{0} left': 'noch {0}', 'Show more episodes ({0} more)': 'Mehr Folgen zeigen ({0} weitere)', 'Play the latest episode': 'Neueste Folge abspielen',
+    'Continuing at {0}': 'Weiter bei {0}', 'Played': 'Gehört', '{0} left': 'noch {0}', 'Show more episodes ({0} more)': 'Mehr Folgen zeigen ({0} weitere)', 'Play the latest episode': 'Neueste Folge abspielen',
     'Episodes · newest first · tap to play': 'Folgen · neueste zuerst · antippen zum Abspielen', 'Audiobooks': 'Hörbücher',
     'Audiobooks · tap to play or pick up where you stopped': 'Hörbücher · antippen zum Abspielen oder Weiterhören', 'Your podcasts · tap a show for its episodes': 'Deine Podcasts · Sendung antippen für die Folgen',
     'No audiobooks in Music Assistant yet.': 'Noch keine Hörbücher in Music Assistant.', 'No podcasts yet. Add shows in Music Assistant, or find them with Search.': 'Noch keine Podcasts. Füge Sendungen in Music Assistant hinzu oder finde sie über die Suche.',
