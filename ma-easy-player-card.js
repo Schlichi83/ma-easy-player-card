@@ -1268,7 +1268,8 @@ class MAEasyPlayerCard extends HTMLElement {
     const sa = this.shadowRoot.querySelector('[data-a="stopall"]'), inf = this.shadowRoot.querySelector('.info');
     if (!sa || !inf) return;
     const ir = inf.getBoundingClientRect(), d = Math.round(ir.right - sa.getBoundingClientRect().left + 12);
-    inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 ? d : 0) + 'px');
+    /* Only line up with the button when the volume row keeps enough room for a usable bar (it didn't while idle). */
+    inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 && ir.width - d >= 400 ? d : 0) + 'px');
     this._gvFit();
     this._artFit();
   }
