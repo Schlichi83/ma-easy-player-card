@@ -80,6 +80,16 @@ const I = {
    2.9.1: also used when there is no art, when it fails to load, or when it is a plain grey placeholder
    (YouTube Music's "no cover" disc, which Music Assistant can pass along for every song). */
 const MAEP_ART = new Map();
+/* The song's picture as the page can load it. Music Assistant hands Home Assistant its own address for the art
+   (http://<server>:8095/imageproxy/…). On a dashboard opened over https the browser blocks that http image as
+   mixed content, so the card would fall back to the iTunes / MusicBrainz lookup, which often has nothing for new
+   songs. In that case use Home Assistant's own image proxy (entity_picture_local), which is served over the
+   dashboard's address. Everywhere else the original address is kept. */
+const artSrc = (a) => {
+  const pic = a && a.entity_picture;
+  if (pic && a.entity_picture_local && location.protocol === 'https:' && /^http:/i.test(pic)) return a.entity_picture_local;
+  return pic;
+};
 const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const artFirst = (a) => String(a || '').split(/,|&|\/|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+/i)[0].trim();
@@ -621,6 +631,7 @@ class MAEasyPlayerCard extends HTMLElement {
       e.preventDefault(); clearTimeout(this._searchT); this._remember(e.target.value); e.target.blur(); this._runSearch();
     });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
+    root.addEventListener('pointerdown', (e) => this._volDragStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
@@ -760,10 +771,10 @@ class MAEasyPlayerCard extends HTMLElement {
       if (td.player.correctionMode !== mode) { try { td.player.setCorrectionMode(mode); } catch (err) { /* ignore */ } }
     }
     if (s.state !== 'playing' && s.state !== 'paused') return;
-    const key = [a.media_title, a.media_artist, a.entity_picture].join('|');
+    const key = [a.media_title, a.media_artist, artSrc(a)].join('|');
     if (key !== this._tdMsKey && typeof MediaMetadata !== 'undefined') {
       this._tdMsKey = key;
-      const big = this._artFor(a.entity_picture, a.media_title, a.media_artist);
+      const big = this._artFor(artSrc(a), a.media_title, a.media_artist);
       const pic = big ? new URL(big, location.href).href : '';
       try { ms.metadata = new MediaMetadata({ title: a.media_title || '', artist: a.media_artist || '', album: a.media_album_name || '', artwork: pic ? [{ src: pic, sizes: '512x512' }] : [] }); } catch (err) { /* ignore */ }
       if (!this._tdMsSet) {
@@ -809,7 +820,15 @@ class MAEasyPlayerCard extends HTMLElement {
     const msg = { type: 'call_service', domain, service, service_data: data || {} };
     if (target) msg.target = target;
     if (returnResponse) msg.return_response = true;
-    const r = await this._hass.callWS(msg);
+    let r;
+    try { r = await this._hass.callWS(msg); } catch (e) {
+      /* Integrations change their mind about responses between versions (mass_queue's clear_queue_from_here now
+         requires one): ask again the other way round instead of failing. */
+      const t = String((e && e.message) || e);
+      if (!returnResponse && /requires responses|return_response=True/i.test(t)) { msg.return_response = true; r = await this._hass.callWS(msg); return r; }
+      if (returnResponse && /does not support responses/i.test(t)) { delete msg.return_response; r = await this._hass.callWS(msg); return r && r.response; }
+      throw e;
+    }
     return returnResponse ? r.response : r;
   }
   /* before_play_scripts: { player: script } runs (and waits for) a script before starting music on that player,
@@ -948,6 +967,36 @@ class MAEasyPlayerCard extends HTMLElement {
     nv = Math.min(1, Math.max(0, nv));
     if (e.startsWith('input_number.')) { const a = (this._st(e) || { attributes: {} }).attributes, lo = +a.min || 0, hi = +a.max || 100, st = +a.step || 1; return this._svc('input_number', 'set_value', { value: Math.round((lo + nv * (hi - lo)) / st) * st }, { entity_id: e }); }
     return this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: e });
+  }
+  /* Drag the volume bar: the fill follows the finger, the volume is sent while dragging (at most every 300 ms)
+     and once more on release. The Now Playing view isn't redrawn during the drag, so the bar stays under the finger. */
+  _volDragStart(e) {
+    const b = e.target.closest && e.target.closest('[data-a="volset"]');
+    const P = this._player;
+    if (!b || !P || (e.button != null && e.button !== 0)) return;
+    const ent = b.dataset.ve || this._volEnt(P) || P, fill = b.querySelector('.volfill');
+    const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
+    const x0 = e.clientX;
+    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null;
+    const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); this._volSet(ent, v).catch(() => {}); };
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
+      v = at(ev);
+      if (fill) fill.style.width = Math.round(v * 100) + '%';
+      const wait = 150 - (Date.now() - sentAt);
+      if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
+    };
+    const end = () => {
+      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+      if (!moved) return; /* a plain tap: the click handler sets the volume */
+      send();
+      if (fill) fill.style.transition = '';
+      this._volDrag = false; this._volDragEnd = Date.now();
+      setTimeout(() => { this._sig = null; this._onHass(); }, 800);
+    };
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted() {
@@ -1155,7 +1204,7 @@ class MAEasyPlayerCard extends HTMLElement {
         else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
       }
       /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
-      let pic = kind ? a.entity_picture : this._artFor(a.entity_picture, title, artist);
+      let pic = kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
       if (kind && !pic) pic = this._podArt(album || artist || '');
       this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id };
       this._lastAt = Date.now();
@@ -1168,7 +1217,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (lm && lm.player === s.entity_id && left > 0) {
       clearTimeout(this._graceT);
       this._graceT = setTimeout(() => { if (this._view === 'now') this._renderView(); this._renderMini(); }, left + 50);
-      return Object.assign({}, lm, { grace: true, pic: (a.entity_picture && this._artFor(a.entity_picture, a.media_title, a.media_artist)) || lm.pic });
+      return Object.assign({}, lm, { grace: true, pic: (a.entity_picture && this._artFor(artSrc(a), a.media_title, a.media_artist)) || lm.pic });
     }
     return null;
   }
@@ -1538,12 +1587,12 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, artSrc(a), a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
-      if (this._view === 'now') this._renderView();
+      if (this._view === 'now' && !this._volDrag) this._renderView();
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
@@ -1600,6 +1649,22 @@ class MAEasyPlayerCard extends HTMLElement {
       el.innerHTML = this._htmlLibrary(v);
       if (more) el.scrollTop = top;
     }
+  }
+
+  /* Clear Up next one song at a time, last first. mass_queue's clear_queue_from_here stops at the first song
+     Music Assistant won't remove (the one already lined up next) and leaves the rest; this skips that one. */
+  async _clearQueue() {
+    const ent = this._queueEnt || this._player;
+    for (let round = 0; round < 10; round++) {
+      const ids = this._queue.map((x) => x.queue_item_id).filter(Boolean).reverse();
+      let removed = 0;
+      for (const id of ids) {
+        try { await this._svc('mass_queue', 'remove_queue_item', { entity: ent, queue_item_id: id }); removed++; } catch (e) { /* lined up next or gone: leave it */ }
+      }
+      await this._loadQueue();
+      if (!removed || this._queue.length <= 1) break;
+    }
+    this._renderTray();
   }
 
   async _loadQueue() {
@@ -1667,13 +1732,14 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!q) { S.results = null; S.busy = false; this._refreshResults(); return; }
     S.busy = true; this._refreshResults();
     const my = ++this._searchSeq;
-    const data = { config_entry_id: this._maEntry, name: q, limit: 12 };
+    const lim = Math.max(1, Math.min(200, +this._config.search_limit || 12));
+    const data = { config_entry_id: this._maEntry, name: q, limit: lim };
     if (S.type !== 'all' && S.type !== 'podcast') data.media_type = [S.type];
     const wantPods = (S.type === 'all' || S.type === 'podcast') && this._mqEntry && this._menuOn('podcasts');
     let r = {}, failed = null;
     await Promise.all([
       S.type === 'podcast' ? null : this._svc('music_assistant', 'search', data, null, true).then((x) => { r = Object.assign(r, x || {}); }).catch((e) => { failed = e; }),
-      wantPods ? this._ma('music/search', { search_query: q, media_types: ['podcast'], limit: 12 }).then((x) => { r.podcasts = (x && x.podcasts) || []; }).catch(() => {}) : null,
+      wantPods ? this._ma('music/search', { search_query: q, media_types: ['podcast'], limit: lim }).then((x) => { r.podcasts = (x && x.podcasts) || []; }).catch(() => {}) : null,
     ]);
     if (my !== this._searchSeq) return;
     /* Your own library first in each row, then the streaming services' matches. */
@@ -2371,7 +2437,8 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
         if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
-      case 'volset': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
+      case 'volset': if (Date.now() - (this._volDragEnd || 0) < 350) break; /* the drag already set it */
+        if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
@@ -2420,7 +2487,7 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
-      case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: this._queueEnt || P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), T_('Queue cleared')); break;
+      case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), T_('Queue cleared')); break;
       case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
@@ -2580,7 +2647,7 @@ img.broken{display:none}
 .bigplay svg{width:56px;height:56px}
 .volrow{display:flex;align-items:center;gap:14px;margin-right:var(--endpad,0px)}
 .volcol{flex:1;display:flex;flex-direction:column;gap:6px}
-.vol{height:16px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer}
+.vol{height:16px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer;touch-action:none}
 .vollbl{font-size:14px;color:rgba(226,232,255,.7)}
 .volico{flex:none;display:flex;align-items:center;justify-content:center;padding:6px;margin:-6px;border:none;background:transparent;border-radius:12px;color:rgba(236,240,255,.8)}.volico.muted{color:var(--r)}.volico svg{width:30px;height:30px}
 .vlbl{flex:none;min-width:30px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(226,232,255,.7);line-height:1.1}
@@ -2882,7 +2949,7 @@ const MAEP_ED_DEFAULTS = {
   favorites: true, power_buttons: true, transcripts: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
   instant_mix: true, equalizer: true, sleep_timer: true, queue_settings: true, mix_size: 50, mix_provider: 'plex',
-  discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
+  discover_rows: 12, search_limit: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
 };
 const MAEP_ED_LABELS = {
   entity: 'Default speaker',
@@ -2936,6 +3003,7 @@ const MAEP_ED_LABELS = {
   genre_limit: 'Genres shown on Discover',
   genre_min_tracks: 'Hide genres with fewer songs than',
   genre_shuffle_size: 'Genre shuffle length (songs)',
+  search_limit: 'Search results per type',
 };
 const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
@@ -2964,6 +3032,7 @@ const MAEP_ED_HELP = {
   sendspin_library: 'Leave empty: it’s found next to the card file, or downloaded from GitHub.',
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
+  search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
   artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
@@ -3073,6 +3142,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'genre_limit', selector: num(1, 100, 1) },
         { name: 'genre_min_tracks', selector: num(0, 500, 1) },
         { name: 'genre_shuffle_size', selector: num(10, 500, 10) },
+        { name: 'search_limit', selector: num(5, 200, 5) },
         { name: 'language', selector: { select: { mode: 'dropdown', options: [{ value: '', label: T_('Automatic (Home Assistant language)') }, { value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }] } } },
       ] },
     ];
@@ -3324,6 +3394,7 @@ const MAEP_STRINGS = {
     'Leave empty to use the Music Assistant web address. Needs to be https if the dashboard is opened through https.': 'Leer lassen, um die Web-Adresse von Music Assistant zu nutzen. Muss https sein, wenn das Dashboard über https geöffnet wird.',
     'Leave empty: it’s found next to the card file, or downloaded from GitHub.': 'Leer lassen: Die Datei wird neben der Kartendatei gefunden oder von GitHub geladen.',
     'Leave empty to use this address on port 8095.': 'Leer lassen, um diese Adresse mit Port 8095 zu nutzen.',
+    'Search results per type': 'Suchergebnisse pro Art', 'How many songs, artists, albums, … Search shows of each kind. The default is 12.': 'Wie viele Songs, Künstler, Alben, … die Suche jeweils zeigt. Standard ist 12.',
     'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
     'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
     'Leave empty to find it automatically.': 'Leer lassen, dann wird sie automatisch gefunden.',

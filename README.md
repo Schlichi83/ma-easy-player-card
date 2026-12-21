@@ -334,6 +334,7 @@ include:
 | `genre_min_tracks` | number | `15` | Discover: genres with fewer songs than this are hidden. |
 | `genre_limit` | number | `24` | Discover: most genre tiles to show (biggest first). |
 | `genre_shuffle_size` | number | `100` | Discover: songs queued when you shuffle a genre. |
+| `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
 | `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
