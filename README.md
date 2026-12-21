@@ -32,6 +32,21 @@ What that means for you:
 
 ---
 
+## What's new in 2.13.0
+
+A big release, mostly from @Schlichi83. Thank you!
+
+- **Color themes.** Pick the card's accent color under Layout and buttons → Color: green (as before), pink, blue, purple, orange or teal. Radio covers can also show the station's logo as a small badge. Thanks to @Schlichi83 (#12).
+- **Artist and album pages.** Tapping an artist shows all their albums, and tapping an album or playlist opens its song list. Each page has its own Play button, and the play button on a tile still plays right away. You can switch back to "tap plays it" under Advanced. Thanks to @Schlichi83 (#15, #17).
+- **Long-press menu.** Long-press (or right-click) a song, album, playlist, artist or station for Play, Shuffle, Play next, Add to queue and Add to favorites, like the Easy Music Player app.
+- **Recently heard.** When nothing is playing, Now Playing shows the artists, albums and playlists you played last, one tap away. Thanks to @Schlichi83 (#17).
+- **Swipe the cover** left for the next song, right for the previous one. Thanks to @Schlichi83 (#17).
+- **Back to Now Playing.** On wall tablets, the card can return to Now Playing after a set time without a touch (Advanced → Back to Now Playing). Thanks to @Schlichi83 (#17).
+- **Seek like the Music Assistant app.** Drag the song's progress bar to jump anywhere in it. Thanks to @Schlichi83 (#11).
+- **Radio:** song titles in RDS style are read correctly, "***" lines count as talk, and a station that stops updating falls back to its own name and logo. Thanks to @Schlichi83 (#13, #17).
+- **Podcasts pick up where you left off.** Thanks to @Schlichi83 (#14).
+- **Fixes:** the middle layout no longer flickers at some heights (thanks to @Schlichi83, #16); the volume bar has full room while nothing plays; and on narrow phones Lyrics, Instant mix and Up next stay on one line.
+
 ## What's new in 2.12.1
 
 - **German, and a language option.** The card now speaks German: menus, buttons, messages and the visual editor. It follows the language of your Home Assistant profile, or you can pick one per card under Advanced → Language. Other languages can be added the same way. Thanks to @Schlichi83 (#8).
@@ -257,7 +272,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.13.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
