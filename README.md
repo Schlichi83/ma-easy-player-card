@@ -32,6 +32,17 @@ What that means for you:
 
 ---
 
+## What's new in 2.12.1
+
+- **German, and a language option.** The card now speaks German: menus, buttons, messages and the visual editor. It follows the language of your Home Assistant profile, or you can pick one per card under Advanced → Language. Other languages can be added the same way. Thanks to @Schlichi83 (#8).
+- **The layout follows the card's own width.** A card in a narrower column, for example next to a sidebar, now gets a layout made for that width instead of a cramped desktop one. On cards that are about 700–1100 px wide and tall enough, the cover and song sit side by side on top, with the controls and volume across the full width below. Thanks to @Schlichi83 (#6).
+- **Better on tablets and smaller screens:**
+  - Full screen leaves room for the controls, so the buttons stay round and the volume bar is usable.
+  - With each speaker's volume open, the song title no longer slides under the Lyrics / Up next buttons.
+  - On a tablet held upright, the cover shrinks just enough for the volume row to fit on screen. Phones are unchanged.
+- **Group volume touch-ups.** Going full screen closes each speaker's volume list (the two-speaker button opens it again), and long speaker names use two lines instead of being cut off.
+- **Tidier visual editor.** Every section starts collapsed.
+
 ## What's new in 2.12.0
 
 - **Group volume.** When you play to a group, the volume bar and mute control the whole group, using Music Assistant's own group volume (with Music Assistant Queue Actions; without it, the card moves every speaker by the same amount). A new two-speaker button next to mute shows each speaker's own volume and mute, and hides them again. Set `group_volume: false` to control only the selected speaker, as before. Thanks to @badgerspoke for the idea and the first version (#4).
@@ -246,7 +257,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
