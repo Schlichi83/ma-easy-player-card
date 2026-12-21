@@ -6,6 +6,22 @@
  */
 const CCM_VERSION = '2.12.0';
 
+/* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
+   in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
+   anything without a translation stays English. {0}, {1}, … are filled in with the values passed to T_(). */
+let MAEP_LANG = 'en';
+const maepSetLang = (hass, config) => {
+  const want = String((config && config.language) || (hass && ((hass.locale && hass.locale.language) || hass.language)) || 'en').toLowerCase();
+  const strings = typeof MAEP_STRINGS === 'undefined' ? {} : MAEP_STRINGS;
+  const base = want.split(/[-_]/)[0], lang = strings[want] ? want : strings[base] ? base : 'en';
+  const changed = lang !== MAEP_LANG; MAEP_LANG = lang; return changed;
+};
+const T_ = (txt, ...a) => {
+  const tr = typeof MAEP_STRINGS === 'undefined' ? null : (MAEP_STRINGS[MAEP_LANG] || {})[txt];
+  const out = tr == null ? txt : tr;
+  return a.length ? out.replace(/\{(\d+)\}/g, (m, i) => (a[i] == null ? '' : String(a[i]))) : out;
+};
+
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
   playlists: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
@@ -296,9 +312,9 @@ class MaepAuthSocket {
     this._ready = false; this._closed = false;
     const Orig = window.__maepOrigWS || window.WebSocket;
     let ws;
-    try { ws = new Orig(td.wsUrl); } catch (e) { setTimeout(() => this._end({ code: 1006, reason: String(e && e.message || e) }), 0); td._authFail(1006, 'Could not reach Music Assistant'); return; }
+    try { ws = new Orig(td.wsUrl); } catch (e) { setTimeout(() => this._end({ code: 1006, reason: String(e && e.message || e) }), 0); td._authFail(1006, T_('Could not reach Music Assistant')); return; }
     this._ws = ws; ws.binaryType = 'arraybuffer';
-    const to = setTimeout(() => { if (!this._ready) { td._authFail(1006, 'Music Assistant did not answer'); try { ws.close(); } catch (e) { /* ignore */ } } }, 10000);
+    const to = setTimeout(() => { if (!this._ready) { td._authFail(1006, T_('Music Assistant did not answer')); try { ws.close(); } catch (e) { /* ignore */ } } }, 10000);
     ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'auth', token: td.token, client_id: td.clientId || '' })); } catch (e) { /* closes below */ } };
     ws.onmessage = (ev) => {
       if (!this._ready) { this._ready = true; clearTimeout(to); td._authOk(); if (this.onopen) this.onopen(new Event('open')); return; }
@@ -364,7 +380,7 @@ class MaepThisDevice {
     const cfg = card._config || {};
     const base = String(cfg.this_device_url || card._maUrl()).replace(/\/$/, '');
     this.token = cfg.ma_token || lsGet('maep.td.token', '');
-    if (/^https:/i.test(location.protocol) && /^http:/i.test(base)) { this._set('error', 'This dashboard is open through a secure (https) address, so the browser won’t connect to Music Assistant at ' + base + '. Open Home Assistant with its local http address at home, or set this_device_url to an https address for Music Assistant.'); return; }
+    if (/^https:/i.test(location.protocol) && /^http:/i.test(base)) { this._set('error', T_('This dashboard is open through a secure (https) address, so the browser won’t connect to Music Assistant at {0}. Open Home Assistant with its local http address at home, or set this_device_url to an https address for Music Assistant.', base)); return; }
     if (!this.token) { this._set('needtoken'); return; }
     this.wsUrl = base.replace(/^http/i, 'ws') + '/sendspin';
     if (this.player) {
@@ -394,7 +410,7 @@ class MaepThisDevice {
     this.player = new lib.SendspinPlayer({
       baseUrl: 'http://' + TD_HOST,
       audioElement: el,
-      clientName: this.name || (TD_IS_MOBILE ? 'My phone' : 'This browser'),
+      clientName: this.name || (TD_IS_MOBILE ? T_('My phone') : T_('This browser')),
       /* Music Assistant recognizes "Web Player" as a browser player and pairs it without extra steps. */
       productName: 'Web Player',
       codecs: native ? ['opus', 'flac'] : ['flac', 'pcm'],
@@ -422,7 +438,7 @@ class MaepThisDevice {
       this._set('connected');
       this._afterConnect();
     } catch (e) {
-      if (!this._authErr) this._set('error', 'Couldn’t connect: ' + ((e && e.message) || e));
+      if (!this._authErr) this._set('error', T_('Couldn’t connect: {0}', (e && e.message) || e));
     }
   }
   _authOk() { this._authErr = null; }
@@ -432,9 +448,9 @@ class MaepThisDevice {
       this._authErr = reason || 'token rejected';
       try { this.player && this.player.disconnect('user_request'); } catch (e) { /* ignore */ }
       if (!this._card || !this._card._config.ma_token) lsSet('maep.td.token', '');
-      this._set('needtoken', 'Music Assistant didn’t accept the access token' + (reason ? ' (' + reason + ')' : '') + '.');
+      this._set('needtoken', T_('Music Assistant didn’t accept the access token') + (reason ? ' (' + reason + ')' : '') + '.');
     } else if (this.status !== 'connected') {
-      this._set('connecting', 'Can’t reach Music Assistant at ' + this.wsUrl.replace(/^ws/, 'http').replace(/\/sendspin$/, '') + ' — retrying…');
+      this._set('connecting', T_('Can’t reach Music Assistant at {0} — retrying…', this.wsUrl.replace(/^ws/, 'http').replace(/\/sendspin$/, '')));
     }
   }
 
@@ -487,6 +503,7 @@ class MAEasyPlayerCard extends HTMLElement {
 
   setConfig(config) {
     this._config = Object.assign({ stop_all_script: null, exclude: [], presets: [], volume_step: 5 }, config || {});
+    maepSetLang(this._hass, this._config);
     /* min_height: lower the card's minimum height for small screens (default 640). */
     if (this._config.min_height != null) { const mh = Number(this._config.min_height) || 0; this.style.setProperty('--maep-minh', mh + 'px'); this.style.setProperty('--maep-npminh', Math.max(0, mh - 80) + 'px'); }
     else { this.style.removeProperty('--maep-minh'); this.style.removeProperty('--maep-npminh'); }
@@ -510,6 +527,7 @@ class MAEasyPlayerCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (maepSetLang(hass, this._config) && this._built) { this._sig = null; this._topSig = null; this._renderAll(); }
     if (!this._built) { this._build(); this._init(); }
     this._onHass();
     if (this._preview && !this._pvHost) this._pvFit();
@@ -597,7 +615,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${CSS}</style>
       <div class="box"><div class="wrap">
-        <nav class="rail" aria-label="Music sections"></nav>
+        <nav class="rail" aria-label="${T_('Music sections')}"></nav>
         <div class="main">
           <div class="top"></div>
           <div class="view"></div>
@@ -700,13 +718,13 @@ class MAEasyPlayerCard extends HTMLElement {
     /* Still inside the tap: unlock sound now if the player exists, otherwise start fetching it. */
     if (td.player) td.player.unlock().catch(() => {}); else td.loadLib(this._config).catch(() => {});
     if (!this._config.ma_token && (!lsGet('maep.td.token', '') || td.status === 'needtoken')) {
-      const tok = await this._askName('Music Assistant access token', '', (td.err ? td.err + ' ' : '') + 'In Music Assistant, open your profile → Long-lived access tokens → Create, then paste the token here. It’s kept on this device only.');
+      const tok = await this._askName(T_('Music Assistant access token'), '', (td.err ? td.err + ' ' : '') + T_('In Music Assistant, open your profile → Long-lived access tokens → Create, then paste the token here. It’s kept on this device only.'));
       if (!tok) { if (td.status === 'needtoken') td._set('off'); return; }
       lsSet('maep.td.token', tok.trim());
     }
     if (!td.name) {
-      const def = TD_IS_MOBILE ? 'My phone' : 'This browser';
-      const nm = await this._askName('Speaker name', def, 'How this ' + (TD_IS_MOBILE ? 'phone' : 'browser') + ' shows in Music Assistant and Home Assistant.');
+      const def = TD_IS_MOBILE ? T_('My phone') : T_('This browser');
+      const nm = await this._askName(T_('Speaker name'), def, TD_IS_MOBILE ? T_('How this phone shows in Music Assistant and Home Assistant.') : T_('How this browser shows in Music Assistant and Home Assistant.'));
       lsSet('maep.td.name', (nm || def).trim());
     }
     this._tdPick = true;
@@ -723,25 +741,25 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlThisDevice() {
     if (!this._config.this_device) return '';
     const td = maepTD(), e = this._tdEnt(), kind = TD_IS_MOBILE ? 'phone' : 'browser';
-    const nm = td.name || ('This ' + kind);
+    const nm = td.name || (kind === 'phone' ? T_('This phone') : T_('This browser'));
     let status, btns;
     if (td.status === 'connected') {
-      status = e ? (e === this._player ? 'Connected · selected' : 'Connected · ready to play') : 'Connected · adding it to Home Assistant…';
-      btns = (e && e !== this._player ? `<button class="pill sm cyan" data-a="pick" data-e="${e}">Play here</button>` : '') + '<button class="pill sm red" data-a="tdoff">Turn off</button>';
+      status = e ? (e === this._player ? T_('Connected · selected') : T_('Connected · ready to play')) : T_('Connected · adding it to Home Assistant…');
+      btns = (e && e !== this._player ? `<button class="pill sm cyan" data-a="pick" data-e="${e}">${T_('Play here')}</button>` : '') + `<button class="pill sm red" data-a="tdoff">${T_('Turn off')}</button>`;
     } else if (td.status === 'loading' || td.status === 'connecting') {
-      status = td.err || 'Connecting…';
-      btns = '<button class="pill sm red" data-a="tdoff">Turn off</button>';
+      status = td.err || T_('Connecting…');
+      btns = `<button class="pill sm red" data-a="tdoff">${T_('Turn off')}</button>`;
     } else if (td.status === 'error' || td.status === 'needtoken') {
-      status = td.err || 'Needs a Music Assistant access token';
-      btns = '<button class="pill sm green" data-a="tdon">Try again</button>' + (this._config.ma_token ? '' : '<button class="pill sm" data-a="tdtoken">Change token</button>');
+      status = td.err || T_('Needs a Music Assistant access token');
+      btns = `<button class="pill sm green" data-a="tdon">${T_('Try again')}</button>` + (this._config.ma_token ? '' : `<button class="pill sm" data-a="tdtoken">${T_('Change token')}</button>`);
     } else {
-      status = 'Off · turn on to play music on this ' + kind;
-      btns = '<button class="pill sm green" data-a="tdon">Turn on</button>';
+      status = kind === 'phone' ? T_('Off · turn on to play music on this phone') : T_('Off · turn on to play music on this browser');
+      btns = `<button class="pill sm green" data-a="tdon">${T_('Turn on')}</button>`;
     }
-    const note = TD_IN_HA_APP ? '<small class="tdnote">In the Home Assistant app, music stops a few seconds after the screen locks. To keep listening with the screen off, open this dashboard in Chrome.</small>' : '';
+    const note = TD_IN_HA_APP ? `<small class="tdnote">${T_('In the Home Assistant app, music stops a few seconds after the screen locks. To keep listening with the screen off, open this dashboard in Chrome.')}</small>` : '';
     return `<div class="scard tdcard ${td.status === 'connected' ? 'on' : ''}">
-        <div class="spick"><span class="orb">${I.phone}</span><span class="stxt"><b>This ${kind}${td.name ? ' · ' + esc(nm) : ''}</b><small>${esc(status)}</small>${note}</span></div>
-        <div class="sbtns">${td.status === 'connected' ? '<button class="pill sm" data-a="tdname">Rename</button>' : ''}${btns}</div></div>`;
+        <div class="spick"><span class="orb">${I.phone}</span><span class="stxt"><b>${kind === 'phone' ? T_('This phone') : T_('This browser')}${td.name ? ' · ' + esc(nm) : ''}</b><small>${esc(status)}</small>${note}</span></div>
+        <div class="sbtns">${td.status === 'connected' ? `<button class="pill sm" data-a="tdname">${T_('Rename')}</button>` : ''}${btns}</div></div>`;
   }
   /* Lock screen / notification controls on the phone while its own speaker is playing. */
   _tdSession() {
@@ -822,7 +840,7 @@ class MAEasyPlayerCard extends HTMLElement {
     try { await this._svc('script', String(sc).replace(/^script\./, '')); } catch (e) { /* still try to play */ }
   }
   _do(p, okMsg) {
-    return Promise.resolve(p).then(() => { if (okMsg) this._toast(okMsg); }).catch((e) => this._toast('Couldn’t do that: ' + ((e && e.message) || e), true));
+    return Promise.resolve(p).then(() => { if (okMsg) this._toast(okMsg); }).catch((e) => this._toast(T_('Couldn’t do that: {0}', (e && e.message) || e), true));
   }
   _toast(msg, bad) {
     const t = this._$('.toast');
@@ -913,24 +931,24 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderRail() {
-    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, label, ic]) => `<button class="nav ${this._view === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
-    const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="Home">${I.home}<span>Home</span></button><div class="raildiv"></div>` : '';
+    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${this._view === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
+    const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="${T_('Home')}">${I.home}<span>${T_('Home')}</span></button><div class="raildiv"></div>` : '';
     this._$('.rail').innerHTML = home + nav;
   }
 
   _groupLabel() {
-    if (!this._player) return 'Choose a speaker';
+    if (!this._player) return T_('Choose a speaker');
     const added = this._addedMembers(this._player);
     return this._name(this._player) + (added.length ? ' +' + added.length : '');
   }
 
   _renderTop() {
-    const title = this._view === 'speakers' ? 'Speakers' : (NAV.find((n) => n[0] === this._view) || [])[1] || '';
+    const title = this._view === 'speakers' ? T_('Speakers') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
     this._$('.top').innerHTML = `
       <h2 class="vtitle">${esc(title)}</h2>
       <div class="topbtns">
-        <div class="acts">${(this._config.chips || []).map((c, i) => { if (!this._chipVis(c)) return ''; const on = this._chipOn(c); return `<button class="pill chip ${on ? 'lit' : ''}" data-a="chip" data-i="${i}"><ha-icon icon="${esc(c.icon || 'mdi:speaker-multiple')}"></ha-icon><span>${esc(c.name || '')} · ${on ? 'On' : 'Off'}</span></button>`; }).join('')}
-        ${this._config.show_stop_all === false ? '' : `<button class="pill red" data-a="stopall">${I.stop}<span>Stop all music</span></button>`}</div>
+        <div class="acts">${(this._config.chips || []).map((c, i) => { if (!this._chipVis(c)) return ''; const on = this._chipOn(c); return `<button class="pill chip ${on ? 'lit' : ''}" data-a="chip" data-i="${i}"><ha-icon icon="${esc(c.icon || 'mdi:speaker-multiple')}"></ha-icon><span>${esc(c.name || '')} · ${on ? T_('On') : T_('Off')}</span></button>`; }).join('')}
+        ${this._config.show_stop_all === false ? '' : `<button class="pill red" data-a="stopall">${I.stop}<span>${T_('Stop all music')}</span></button>`}</div>
         <button class="pill green" data-a="view" data-v="speakers">${I.speaker}<span>${esc(this._groupLabel())}</span>${I.chevDown}</button>
       </div>`;
     this._topSig = this._topKey();
@@ -1002,7 +1020,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   _extraVols() {
     return (this._config.chips || []).filter((c) => c.volume_entity && this._chipVis(c) && this._chipOn(c) && this._st(c.volume_entity))
-      .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || 'Zone', vol: Math.round(this._volLevel(c.volume_entity) * 100) }));
+      .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || T_('Zone'), vol: Math.round(this._volLevel(c.volume_entity) * 100) }));
   }
   /* Group volume (thanks to badgerspoke, #4). When the selected speaker plays to a group, the main volume bar
    * and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute.
@@ -1141,12 +1159,12 @@ class MAEasyPlayerCard extends HTMLElement {
     let L = this._lyrCache[key];
     if (L && L.error && Date.now() - L.at > 60000) { delete this._lyrCache[key]; L = null; }
     const wrap = (inner, cls) => `<div class="lyrbox ${cls || ''}" data-k="${esc(key)}">${inner}</div>`;
-    if (!L) { this._loadLyrics(m, key); return wrap('<p class="lyrmsg">Finding lyrics…</p>'); }
-    if (L.error) return wrap('<p class="lyrmsg">Couldn’t reach the lyrics service</p>');
-    if (L.instrumental) return wrap('<p class="lyrmsg">Instrumental</p>');
+    if (!L) { this._loadLyrics(m, key); return wrap('<p class="lyrmsg">' + T_('Finding lyrics…') + '</p>'); }
+    if (L.error) return wrap('<p class="lyrmsg">' + T_('Couldn’t reach the lyrics service') + '</p>');
+    if (L.instrumental) return wrap('<p class="lyrmsg">' + T_('Instrumental') + '</p>');
     if (L.lines) return wrap(`<div class="lyrin">${L.lines.map((x, i) => `<p class="ll" data-a="lseek" data-t="${x.t}" data-i="${i}">${x.text ? esc(x.text) : '♪'}</p>`).join('')}</div>`);
-    if (L.plain) return wrap(`<div class="lyrin"><p class="lyrnote">Lyrics not synced to this song</p>${L.plain.map((t) => `<p class="ll">${esc(t) || '&nbsp;'}</p>`).join('')}</div>`, 'plain');
-    return wrap('<p class="lyrmsg">No lyrics found for this song</p>');
+    if (L.plain) return wrap(`<div class="lyrin"><p class="lyrnote">${T_('Lyrics not synced to this song')}</p>${L.plain.map((t) => `<p class="ll">${esc(t) || '&nbsp;'}</p>`).join('')}</div>`, 'plain');
+    return wrap('<p class="lyrmsg">' + T_('No lyrics found for this song') + '</p>');
   }
   async _loadLyrics(m, key) {
     if (this._lyrBusy === key) return;
@@ -1205,7 +1223,7 @@ class MAEasyPlayerCard extends HTMLElement {
         <span class="miniart" style="background:${gradFor(m.title)}">${m.pic ? `<img src="${esc(m.pic)}" alt="">` : ''}</span>
         <span class="minitxt"><b>${esc(m.title)}</b><small>${esc([m.artist, this._groupLabel()].filter(Boolean).join(' · '))}</small></span>
       </button>
-      <button class="miniplay" data-a="playpause" aria-label="${pl ? 'Pause' : 'Play'}">${pl ? I.pause : I.play}</button>`;
+      <button class="miniplay" data-a="playpause" aria-label="${pl ? T_('Pause') : T_('Play')}">${pl ? I.pause : I.play}</button>`;
   }
 
   /* Return the sharper copy of this song's art if one was found; otherwise the original (and start a check). */
@@ -1264,7 +1282,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (live) {
         /* Radio: tidy coded lines. A talk station sends just the show's name: show it, with the station under it. */
         const c = radioClean(title, artist);
-        if (!c) { title = album || String(title || '').replace(/\s+\w+\s*=.*$/, '') || 'Live radio'; artist = ''; album = album && title !== album ? album : ''; }
+        if (!c) { title = album || String(title || '').replace(/\s+\w+\s*=.*$/, '') || T_('Live radio'); artist = ''; album = album && title !== album ? album : ''; }
         else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
       }
       /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
@@ -1326,11 +1344,11 @@ class MAEasyPlayerCard extends HTMLElement {
 
   _htmlNow() {
     const s = this._st(this._player);
-    if (!s) return `<section class="np"><div class="empty"><h3>No speaker selected</h3><p>Pick one on the Speakers screen.</p><button class="pill green" data-a="view" data-v="speakers">${I.speaker}<span>Choose a speaker</span></button></div></section>`;
+    if (!s) return `<section class="np"><div class="empty"><h3>${T_('No speaker selected')}</h3><p>${T_('Pick one on the Speakers screen.')}</p><button class="pill green" data-a="view" data-v="speakers">${I.speaker}<span>${T_('Choose a speaker')}</span></button></div></section>`;
     const a = s.attributes, playing = this._isPlaying(s);
     const m = this._nowMeta(s), active = !!m;
     const kind = active ? m.kind || '' : '', live = active && this._isLive(s, m);
-    const kicker = active ? (m.grace ? 'Loading next song on ' : playing ? 'Playing on ' : 'Paused on ') + this._groupLabel() : 'Nothing playing on ' + this._groupLabel();
+    const kicker = T_(active ? (m.grace ? 'Loading next song on {0}' : playing ? 'Playing on {0}' : 'Paused on {0}') : 'Nothing playing on {0}', this._groupLabel());
     const rep = a.repeat || 'off';
     const gRows = this._groupRows(), gOpen = !!gRows.length && this._gvKey === this._groupKey(gRows);
     const mainMuted = gRows.length ? this._groupMuted(gRows) : this._muted();
@@ -1340,11 +1358,11 @@ class MAEasyPlayerCard extends HTMLElement {
     if (uri && (this._favShow() || kind === 'episode')) this._itemPeek(uri);
     const it = (uri && this._item[uri]) || {};
     const heart = active && uri && !kind && this._favShow() && typeof it.fav === 'boolean'
-      ? `<button class="favbtn ${it.fav ? 'on' : ''}" data-a="fav" aria-pressed="${it.fav}" aria-label="${it.fav ? 'Remove from favorites' : 'Add to favorites'}" title="${it.fav ? 'Favorite' : 'Add to favorites'}">${it.fav ? I.heartOn : I.heart}</button>` : '';
+      ? `<button class="favbtn ${it.fav ? 'on' : ''}" data-a="fav" aria-pressed="${it.fav}" aria-label="${it.fav ? T_('Remove from favorites') : T_('Add to favorites')}" title="${it.fav ? T_('Favorite') : T_('Add to favorites')}">${it.fav ? I.heartOn : I.heart}</button>` : '';
     const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
     const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
       : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
-      : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="${kind ? 'Show art' : 'Album art'}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
+      : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
     const dim = live ? ' dim" disabled aria-disabled="true' : '';
     return `<section class="np">
       <div class="wash"></div>
@@ -1352,22 +1370,22 @@ class MAEasyPlayerCard extends HTMLElement {
       <div class="info">
         <div class="titles">
           ${this._config.show_playing_on === false ? '' : `<span class="kicker">${esc(kicker)}</span>`}
-          <div class="ttl"><h2 class="title">${esc(active ? m.title : 'Pick some music')}</h2>${heart}</div>
-          <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : 'Start a playlist, artist, album or station from the menu.')}</span>
+          <div class="ttl"><h2 class="title">${esc(active ? m.title : T_('Pick some music'))}</h2>${heart}</div>
+          <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : T_('Start a playlist, artist, album or station from the menu.'))}</span>
         </div>
         ${live ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
         <div class="ctrls">
-          ${kind ? `<button class="sq sm" data-a="skip" data-d="-10" aria-label="Back 10 seconds" title="Back 10 seconds">${I.back10}</button>` : `<button class="sq sm ${a.shuffle && !live ? 'lit' : ''}${dim}" data-a="shuffle" aria-label="Shuffle">${I.shuffle}</button>`}
-          <button class="sq md" data-a="prev" aria-label="Previous track">${I.prev}</button>
-          <button class="bigplay" data-a="playpause" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? I.pause : I.play}</button>
-          <button class="sq md" data-a="next" aria-label="Next track">${I.next}</button>
-          ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="Ahead 30 seconds" title="Ahead 30 seconds">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="Repeat ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
-          <button class="sq sm stopbtn" data-a="stop" aria-label="Stop">${I.stop}</button>
+          ${kind ? `<button class="sq sm" data-a="skip" data-d="-10" aria-label="${T_('Back 10 seconds')}" title="${T_('Back 10 seconds')}">${I.back10}</button>` : `<button class="sq sm ${a.shuffle && !live ? 'lit' : ''}${dim}" data-a="shuffle" aria-label="${T_('Shuffle')}">${I.shuffle}</button>`}
+          <button class="sq md" data-a="prev" aria-label="${T_('Previous track')}">${I.prev}</button>
+          <button class="bigplay" data-a="playpause" aria-label="${playing ? T_('Pause') : T_('Play')}">${playing ? I.pause : I.play}</button>
+          <button class="sq md" data-a="next" aria-label="${T_('Next track')}">${I.next}</button>
+          ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="${T_('Ahead 30 seconds')}" title="${T_('Ahead 30 seconds')}">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="${T_('Repeat')} ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
+          <button class="sq sm stopbtn" data-a="stop" aria-label="${T_('Stop')}">${I.stop}</button>
         </div>
-        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="Sleep timer${this._sleepLeft() ? ', ' + this._sleepLeft() + ' min left' : ''}" title="Sleep timer">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="Sound (equalizer ${this._eqLit() ? 'on' : 'off'})" title="Sound">${I.eq}</button>` : ''}${gRows.length ? `<button class="volico groupico ${gOpen ? 'lit' : ''}" data-a="gvols" aria-expanded="${gOpen}" aria-label="${gOpen ? 'Hide' : 'Show'} each speaker's volume" title="Each speaker's volume">${I.group}</button>` : ''}<button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${mainMuted ? 'Unmute' : 'Mute'}${gRows.length ? ' the group' : ''}">${mainMuted ? I.volumeOff : I.volume}</button>
-          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${gRows.length ? 'Group volume' : 'Volume'} down">−</button>
+        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="${T_('Sleep timer')}${this._sleepLeft() ? ', ' + T_('{0} min left', this._sleepLeft()) : ''}" title="${T_('Sleep timer')}">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="${this._eqLit() ? T_('Sound (equalizer on)') : T_('Sound (equalizer off)')}" title="${T_('Sound')}">${I.eq}</button>` : ''}${gRows.length ? `<button class="volico groupico ${gOpen ? 'lit' : ''}" data-a="gvols" aria-expanded="${gOpen}" aria-label="${gOpen ? 'Hide' : 'Show'} each speaker's volume" title="Each speaker's volume">${I.group}</button>` : ''}<button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${mainMuted ? T_('Unmute') : T_('Mute')}${gRows.length ? ' the group' : ''}">${mainMuted ? I.volumeOff : I.volume}</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${T_('Volume down')}">−</button>
           <div class="volcol"><div class="vol" data-a="volset" aria-label="${gRows.length ? 'Group volume' : 'Volume'}"><div class="volfill" style="width:${vol}%"></div></div></div>
-          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${gRows.length ? 'Group volume' : 'Volume'} up">+</button>
+          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${T_('Volume up')}">+</button>
         </div>${gOpen ? `<div class="gvols">${gRows.map((x) => `
         <div class="volrow vol2 gvol"><span class="vlbl" title="${esc(x.label)}">${esc(x.label)}</span>
           <button class="volico gmute ${x.muted ? 'muted' : ''}" data-a="mute" data-member="${esc(x.member)}" aria-label="${x.muted ? 'Unmute' : 'Mute'} ${esc(x.label)}">${x.muted ? I.volumeOff : I.volume}</button>
@@ -1377,14 +1395,14 @@ class MAEasyPlayerCard extends HTMLElement {
           <span class="gpct">${x.vol}</span>
         </div>`).join('')}</div>` : ''}${this._extraVols().map((x) => `
         <div class="volrow vol2"><span class="vlbl">${esc(x.label)}</span>
-          <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume down">−</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume down', x.label))}">−</button>
           <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}"><div class="volfill" style="width:${x.vol}%"></div></div></div>
-          <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume up">+</button>
+          <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume up', x.label))}">+</button>
         </div>`).join('')}
       </div>
-      ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="Show menus">${I.collapse}</button>` : ''}
-      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${trOk ? `<button class="qbtn lyrbtn ${this._trOn ? 'lit' : ''}" data-a="transcript" aria-label="${this._trOn ? 'Hide transcript' : 'Show transcript'}">${I.transcript}<span>Transcript</span></button>` : ''}${this._config.lyrics && active && !kind ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? 'Hide lyrics' : 'Show lyrics'}">${I.lyrics}<span>Lyrics</span></button>` : ''}${active && a.media_content_id && !kind && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
-      <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="Up next"></aside>
+      ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="${T_('Show menus')}">${I.collapse}</button>` : ''}
+      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="${T_('Full screen')}" title="${T_('Full screen')}">${I.expand}<span class="fslbl">${T_('Full screen')}</span></button>` : ''}${trOk ? `<button class="qbtn lyrbtn ${this._trOn ? 'lit' : ''}" data-a="transcript" aria-label="${this._trOn ? T_('Hide transcript') : T_('Show transcript')}">${I.transcript}<span>${T_('Transcript')}</span></button>` : ''}${this._config.lyrics && active && !kind ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? T_('Hide lyrics') : T_('Show lyrics')}">${I.lyrics}<span>${T_('Lyrics')}</span></button>` : ''}${active && a.media_content_id && !kind && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>${T_('Instant mix')}</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>${T_('Up next')}${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
+      <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="${T_('Up next')}"></aside>
     </section>`;
   }
 
@@ -1392,36 +1410,36 @@ class MAEasyPlayerCard extends HTMLElement {
     const t = this.shadowRoot.querySelector('.tray'); if (!t) return;
     t.classList.toggle('open', this._queueOpen);
     const q = this._queue;
-    t.innerHTML = `<div class="trayhead"><h3>Up next · ${q.length ? q.length + ' songs' : 'empty'}</h3>
-        <div class="row">${this._config.save_playlist && q.length ? `<button class="pill green sm savebtn" data-a="saveq" aria-label="Save as a playlist">${I.save}<span>Save</span></button>` : ''}<button class="pill red sm" data-a="clearq">Clear</button><button class="circ" data-a="queue" aria-label="Close queue">${I.chevRight}</button></div></div>
-      ${this._qsShow() ? `<div class="qsets">${[['crossfade', 'Smart fades', 'fades'], ['autoplay', 'Autoplay', 'auto']].map(([k, l, i]) => `<span class="qset"><button type="button" class="eqtgl sm ${this._qState[k] ? 'on' : ''}" data-a="qset" data-k="${k}" role="switch" aria-checked="${!!this._qState[k]}"><span>${l}</span><i></i></button><button type="button" class="infob" data-a="info" data-i="${i}" aria-label="About ${l}">${I.info}</button></span>`).join('')}</div>` : ''}
-      <div class="qlist">${!this._mqEntry ? '<p class="muted">Install “Music Assistant Queue Actions” (mass_queue) to see the queue.</p>' :
+    t.innerHTML = `<div class="trayhead"><h3>${T_('Up next')} · ${q.length ? T_('{0} songs', q.length) : T_('empty')}</h3>
+        <div class="row">${this._config.save_playlist && q.length ? `<button class="pill green sm savebtn" data-a="saveq" aria-label="${T_('Save as a playlist')}">${I.save}<span>${T_('Save')}</span></button>` : ''}<button class="pill red sm" data-a="clearq">${T_('Clear')}</button><button class="circ" data-a="queue" aria-label="${T_('Close queue')}">${I.chevRight}</button></div></div>
+      ${this._qsShow() ? `<div class="qsets">${[['crossfade', T_('Smart fades'), 'fades'], ['autoplay', T_('Autoplay'), 'auto']].map(([k, l, i]) => `<span class="qset"><button type="button" class="eqtgl sm ${this._qState[k] ? 'on' : ''}" data-a="qset" data-k="${k}" role="switch" aria-checked="${!!this._qState[k]}"><span>${l}</span><i></i></button><button type="button" class="infob" data-a="info" data-i="${i}" aria-label="${T_('About {0}', l)}">${I.info}</button></span>`).join('')}</div>` : ''}
+      <div class="qlist">${!this._mqEntry ? '<p class="muted">' + T_('Install “Music Assistant Queue Actions” (mass_queue) to see the queue.') + '</p>' :
         q.length ? q.map((it, i) => `<div class="qitem">
           <button class="qmain" data-a="qplay" data-id="${esc(it.queue_item_id)}">
             <span class="qart" style="background:${gradFor(it.media_title)}">${it.media_image ? `<img src="${esc(it.media_image)}" alt="">` : ''}</span>
             <span class="qtxt"><b>${esc(it.media_title)}</b><small>${esc(it.media_artist || '')}</small></span>
           </button>
-          <span class="qmove">${i > 0 ? `<button class="circ ghost sm" data-a="qup" data-id="${esc(it.queue_item_id)}" aria-label="Move up">${I.up}</button>` : '<i></i>'}${i < q.length - 1 ? `<button class="circ ghost sm" data-a="qdown" data-id="${esc(it.queue_item_id)}" aria-label="Move down">${I.down}</button>` : '<i></i>'}</span>
-          <button class="circ ghost" data-a="qdel" data-id="${esc(it.queue_item_id)}" aria-label="Remove from queue">${I.x}</button></div>`).join('')
-          : this._queueErr ? `<p class="muted">Couldn’t load the queue: ${esc(this._queueErr)}</p>`
-          : '<p class="muted">Queue is empty. Pick a playlist, artist or station to start something new.</p>'}</div>`;
+          <span class="qmove">${i > 0 ? `<button class="circ ghost sm" data-a="qup" data-id="${esc(it.queue_item_id)}" aria-label="${T_('Move up')}">${I.up}</button>` : '<i></i>'}${i < q.length - 1 ? `<button class="circ ghost sm" data-a="qdown" data-id="${esc(it.queue_item_id)}" aria-label="${T_('Move down')}">${I.down}</button>` : '<i></i>'}</span>
+          <button class="circ ghost" data-a="qdel" data-id="${esc(it.queue_item_id)}" aria-label="${T_('Remove from queue')}">${I.x}</button></div>`).join('')
+          : this._queueErr ? `<p class="muted">${esc(T_('Couldn’t load the queue: {0}', this._queueErr))}</p>`
+          : '<p class="muted">' + T_('Queue is empty. Pick a playlist, artist or station to start something new.') + '</p>'}</div>`;
     const qb = this.shadowRoot.querySelector('[data-a="queue"].qbtn span');
-    if (qb) qb.textContent = 'Up next' + (q.length ? ' · ' + q.length : '');
+    if (qb) qb.textContent = T_('Up next') + (q.length ? ' · ' + q.length : '');
   }
 
   _htmlLibrary(v) {
     const items = this._lib[v];
     const sort = this._libSort[v] || 'sort_name';
     const fav = !!this._libFav[v];
-    const head = `<div class="libhead"><span class="sec">${fav ? 'Favorite ' + LIB_TITLE[v].toLowerCase() : LIB_TITLE[v]} · tap to play</span>
-      <div class="row">${this._config.favorites !== false ? `<button class="pill sm ${fav ? 'sel' : ''}" data-a="libfav" aria-pressed="${fav}">${fav ? I.heartOn : I.heart}<span>Favorites</span></button>` : ''}<button class="pill sm ${sort === 'sort_name' ? 'sel' : ''}" data-a="sort" data-s="sort_name">A–Z</button>
-      <button class="pill sm ${sort === 'last_played_desc' ? 'sel' : ''}" data-a="sort" data-s="last_played_desc">Recently played</button>
-      <button class="pill sm ${sort === 'play_count_desc' ? 'sel' : ''}" data-a="sort" data-s="play_count_desc">Most played</button></div></div>`;
-    if (!items) return head + '<div class="loading">Loading…</div>';
-    if (!items.length) return head + `<p class="muted">${fav ? 'No favorites here yet. Tap the heart on Now Playing to add one.' : 'Nothing here yet.'}</p>`;
+    const head = `<div class="libhead"><span class="sec">${fav ? T_('Favorite ' + LIB_TITLE[v].toLowerCase()) : T_(LIB_TITLE[v])} · ${T_('tap to play')}</span>
+      <div class="row">${this._config.favorites !== false ? `<button class="pill sm ${fav ? 'sel' : ''}" data-a="libfav" aria-pressed="${fav}">${fav ? I.heartOn : I.heart}<span>${T_('Favorites')}</span></button>` : ''}<button class="pill sm ${sort === 'sort_name' ? 'sel' : ''}" data-a="sort" data-s="sort_name">A–Z</button>
+      <button class="pill sm ${sort === 'last_played_desc' ? 'sel' : ''}" data-a="sort" data-s="last_played_desc">${T_('Recently played')}</button>
+      <button class="pill sm ${sort === 'play_count_desc' ? 'sel' : ''}" data-a="sort" data-s="play_count_desc">${T_('Most played')}</button></div></div>`;
+    if (!items) return head + '<div class="loading">' + T_('Loading…') + '</div>';
+    if (!items.length) return head + `<p class="muted">${fav ? T_('No favorites here yet. Tap the heart on Now Playing to add one.') : T_('Nothing here yet.')}</p>`;
     const cls = v === 'playlists' ? 'grid pl' : 'grid';
     return head + `<div class="${cls}">${items.map((it, i) => this._tile(it, v, i)).join('')}</div>` +
-      (this._libMore[v] ? '<div class="morewrap"><button class="pill" data-a="more">Load more</button></div>' : '');
+      (this._libMore[v] ? '<div class="morewrap"><button class="pill" data-a="more">' + T_('Load more') + '</button></div>' : '');
   }
 
   _tile(it, v, i) {
@@ -1457,23 +1475,23 @@ class MAEasyPlayerCard extends HTMLElement {
     const D = this._disc || {};
     if (D.genre) {
       const g = D.genre, albums = D.genreAlbums;
-      return `<div class="libhead"><button class="pill sm" data-a="dback">${I.back}<span>Discover</span></button>
-          <button class="pill green" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}">${I.shuffleBig}<span>Shuffle ${esc(g.name)}</span></button></div>
-        <span class="sec">${esc(g.name)} albums · tap to play</span>
-        ${!albums ? '<div class="loading">Loading…</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">No albums found.</p>'}`;
+      return `<div class="libhead"><button class="pill sm" data-a="dback">${I.back}<span>${T_('Discover')}</span></button>
+          <button class="pill green" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}">${I.shuffleBig}<span>${esc(T_('Shuffle {0}', g.name))}</span></button></div>
+        <span class="sec">${esc(T_('{0} albums · tap to play', g.name))}</span>
+        ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
     }
     const gs = D.genres;
-    const genres = gs === undefined ? '<div class="loading">Loading genres…</div>' : gs.length ? `<div class="genres">${gs.map((g) => `<button class="gtile" data-a="genre" data-id="${esc(g.item_id)}" style="background:${gradFor(g.name)}"><b>${esc(g.name)}</b><small>${g.tracks} songs</small><span class="gshuf" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}" role="button" aria-label="Shuffle ${esc(g.name)}">${I.shuffleBig}</span></button>`).join('')}</div>` : '';
+    const genres = gs === undefined ? '<div class="loading">' + T_('Loading genres…') + '</div>' : gs.length ? `<div class="genres">${gs.map((g) => `<button class="gtile" data-a="genre" data-id="${esc(g.item_id)}" style="background:${gradFor(g.name)}"><b>${esc(g.name)}</b><small>${T_('{0} songs', g.tracks)}</small><span class="gshuf" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}" role="button" aria-label="${esc(T_('Shuffle {0}', g.name))}">${I.shuffleBig}</span></button>`).join('')}</div>` : '';
     const rows = (D.rows || []).map((r, i) => {
       const items = (D.items || {})[r.uri];
       if (items && !items.length) return '';
-      return `<span class="sec">${esc(r.name)}</span><div class="hrow" data-row="${i}">${items ? items.map((it) => this._dtile(it)).join('') : '<div class="loading">Loading…</div>'}</div>`;
+      return `<span class="sec">${esc(r.name)}</span><div class="hrow" data-row="${i}">${items ? items.map((it) => this._dtile(it)).join('') : '<div class="loading">' + T_('Loading…') + '</div>'}</div>`;
     }).join('');
-    return `<span class="sec">Browse by genre · tap to see albums, or the shuffle icon to play</span>${genres}${D.rows === undefined ? '<div class="loading">Loading suggestions…</div>' : rows}`;
+    return `<span class="sec">${T_('Browse by genre · tap to see albums, or the shuffle icon to play')}</span>${genres}${D.rows === undefined ? '<div class="loading">' + T_('Loading suggestions…') + '</div>' : rows}`;
   }
 
   async _loadDiscover(force) {
-    if (!this._mqEntry) { this._disc = { genres: [], rows: [] }; this._toast('Discover needs the Music Assistant Queue Actions integration', true); return; }
+    if (!this._mqEntry) { this._disc = { genres: [], rows: [] }; this._toast(T_('Discover needs the Music Assistant Queue Actions integration'), true); return; }
     const D = this._disc = this._disc || {};
     if (!force && D.at && Date.now() - D.at < 600000) return;
     D.at = Date.now();
@@ -1495,7 +1513,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const rows = ((await this._ma('music/recommendations')) || []).filter((r) => r.enabled_by_default !== false && (r.type || 'default') === 'default'
         && !/podcast|audiobook/i.test(r.provider || '') && !skip.has(r.item_id) && !skip.has(r.name));
       D.rows = rows.slice(0, this._config.discover_rows || 12); D.items = {};
-    } catch (e) { D.rows = []; this._toast('Couldn’t load suggestions', true); }
+    } catch (e) { D.rows = []; this._toast(T_('Couldn’t load suggestions'), true); }
     redraw();
     await Promise.all(D.rows.map(async (r) => {
       try {
@@ -1508,7 +1526,7 @@ class MAEasyPlayerCard extends HTMLElement {
 
   async _openGenre(id) {
     const D = this._disc = this._disc || {};
-    const g = (D.genres || []).find((x) => String(x.item_id) === String(id)) || { item_id: id, name: 'Genre' };
+    const g = (D.genres || []).find((x) => String(x.item_id) === String(id)) || { item_id: id, name: T_('Genre') };
     D.genre = g; D.genreAlbums = null; this._renderView(); this._$('.view').scrollTop = 0;
     try { D.genreAlbums = ((await this._ma('music/genres/albums', { item_id: String(id), limit: 120, sort_field: 'random' })) || []).filter((x) => x.uri); }
     catch (e) { D.genreAlbums = []; }
@@ -1517,38 +1535,38 @@ class MAEasyPlayerCard extends HTMLElement {
 
   async _playGenre(id, name) {
     const P = this._player;
-    if (!P) { this._toast('Choose a speaker first', true); return; }
-    this._toast('Shuffling ' + name + '…');
+    if (!P) { this._toast(T_('Choose a speaker first'), true); return; }
+    this._toast(T_('Shuffling {0}…', name));
     try {
       const tr = (await this._ma('music/genres/tracks', { item_id: String(id), limit: this._config.genre_shuffle_size || 100, sort_field: 'random' })) || [];
       const uris = tr.map((t) => t.uri).filter(Boolean);
-      if (!uris.length) { this._toast('No songs found in ' + name, true); return; }
+      if (!uris.length) { this._toast(T_('No songs found in {0}', name), true); return; }
       await this._prep(P);
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace' }, { entity_id: P });
-      this._toast('Playing ' + uris.length + ' ' + name + ' songs');
+      this._toast(T_('Playing {0} {1} songs', uris.length, name));
       this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2000);
     } catch (e) { this._problem(e, 'track'); }
   }
 
   _htmlSearch() {
     const S = this._search;
-    const types = [['all', 'Everything'], ['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists'], ['radio', 'Radio']].concat(this._menuOn('podcasts') ? [['podcast', 'Podcasts']] : []);
+    const types = [['all', 'Everything'], ['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists'], ['radio', 'Radio']].concat(this._menuOn('podcasts') ? [['podcast', 'Podcasts']] : []).map(([t, l]) => [t, T_(l)]);
     const res = this._htmlResultsArea();
     return `<section class="searchbox">
-        <label class="sec" for="maep-q">Search your music</label>
-        <div class="sinput">${I.search}<input id="maep-q" type="search" placeholder="Artist, album, song or station" value="${esc(S.q)}" autocomplete="off"></div>
+        <label class="sec" for="maep-q">${T_('Search your music')}</label>
+        <div class="sinput">${I.search}<input id="maep-q" type="search" placeholder="${T_('Artist, album, song or station')}" value="${esc(S.q)}" autocomplete="off"></div>
         <div class="row wrap">${types.map(([t, l]) => `<button class="pill ${S.type === t ? 'sel' : ''}" data-a="stype" data-s="${t}">${l}</button>`).join('')}</div>
       </section><div class="results">${res}</div>`;
   }
 
   _htmlResultsArea() {
     const S = this._search;
-    if (S.busy) return '<div class="loading">Searching…</div>';
+    if (S.busy) return '<div class="loading">' + T_('Searching…') + '</div>';
     if (S.results) return this._htmlResults(S.results);
     const rec = this._recent();
-    if (!S.q.trim() && rec.length) return `<div class="libhead"><span class="sec">Recent searches</span><button class="pill sm" data-a="recentclear">Clear</button></div>
-      <div class="recent">${rec.map((q) => `<div class="rrow"><button class="rmain" data-a="recent" data-q="${esc(q)}">${I.history}<span>${esc(q)}</span></button><button class="circ ghost" data-a="recentdel" data-q="${esc(q)}" aria-label="Remove ${esc(q)}">${I.x}</button></div>`).join('')}</div>`;
-    return '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.</p>';
+    if (!S.q.trim() && rec.length) return `<div class="libhead"><span class="sec">${T_('Recent searches')}</span><button class="pill sm" data-a="recentclear">${T_('Clear')}</button></div>
+      <div class="recent">${rec.map((q) => `<div class="rrow"><button class="rmain" data-a="recent" data-q="${esc(q)}">${I.history}<span>${esc(q)}</span></button><button class="circ ghost" data-a="recentdel" data-q="${esc(q)}" aria-label="${esc(T_('Remove {0}', q))}">${I.x}</button></div>`).join('')}</div>`;
+    return '<p class="muted">' + T_('Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.') + '</p>';
   }
   _htmlResults(r) {
     const sec = (title, arr, kind) => {
@@ -1559,12 +1577,12 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="tmain" data-a="playitem" data-uri="${esc(t.uri)}" data-t="track" data-n="${esc(t.name)}">
             <span class="qart" style="background:${gradFor(t.name)}">${t.image ? `<img loading="lazy" src="${esc(t.image)}" alt="">` : ''}</span>
             <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${t.album ? ' · ' + esc(t.album.name) : ''}</small></span></button>
-          <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Play next" title="Play next">${I.playnext}</button>
-          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="Add to queue" title="Add to queue">${I.plus}</button></div>`).join('')}</div>`;
+          <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Play next')}" title="${T_('Play next')}">${I.playnext}</button>
+          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Add to queue')}" title="${T_('Add to queue')}">${I.plus}</button></div>`).join('')}</div>`;
       return `<h3 class="sec">${title}</h3><div class="grid ${kind === 'playlist' ? 'pl' : ''}">${arr.map((it) => this._tile(it, kind)).join('')}</div>`;
     };
-    const out = sec('In your library · did you mean', r.near, 'mixed') + sec('Songs', r.tracks, 'track') + sec('Artists', r.artists, 'artist') + sec('Albums', r.albums, 'album') + sec('Playlists', r.playlists, 'playlist') + sec('Radio', r.radio, 'radio') + sec('Podcasts', r.podcasts, 'podcast');
-    return out || `<p class="muted">Nothing matches “${esc(this._search.q.trim())}”.</p>`;
+    const out = sec(T_('In your library · did you mean'), r.near, 'mixed') + sec(T_('Songs'), r.tracks, 'track') + sec(T_('Artists'), r.artists, 'artist') + sec(T_('Albums'), r.albums, 'album') + sec(T_('Playlists'), r.playlists, 'playlist') + sec(T_('Radio'), r.radio, 'radio') + sec(T_('Podcasts'), r.podcasts, 'podcast');
+    return out || `<p class="muted">${esc(T_('Nothing matches “{0}”.', this._search.q.trim()))}</p>`;
   }
 
   _htmlSpeakers() {
@@ -1575,28 +1593,28 @@ class MAEasyPlayerCard extends HTMLElement {
     const summary = leader ? [this._name(leader)].concat(added.map((m) => this._name(m))) : [];
     const leaderPlaying = leader && this._st(leader) && this._st(leader).state === 'playing';
     return `<section class="groupbox">
-        <div class="ghead"><div><span class="kicker">Playing on</span><div class="gsum">${summary.length ? (summary.length > 1 ? summary.length + ' speakers · ' : '') + esc(summary.join(', ')) : 'No speaker selected'}</div></div>
-          <div class="row">${added.length ? `<button class="pill sm" data-a="savepreset">Save as one-tap group</button><button class="pill sm" data-a="ungroup">Ungroup all</button>` : ''}</div></div>
-        ${presets.length ? `<div class="row wrap"><span class="muted sm">One-tap groups:</span>${presets.map((p, i) => `<button class="pill cyan" data-a="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="muted sm">Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.</div>'}
+        <div class="ghead"><div><span class="kicker">${T_('Playing on')}</span><div class="gsum">${summary.length ? (summary.length > 1 ? T_('{0} speakers', summary.length) + ' · ' : '') + esc(summary.join(', ')) : T_('No speaker selected')}</div></div>
+          <div class="row">${added.length ? `<button class="pill sm" data-a="savepreset">${T_('Save as one-tap group')}</button><button class="pill sm" data-a="ungroup">${T_('Ungroup all')}</button>` : ''}</div></div>
+        ${presets.length ? `<div class="row wrap"><span class="muted sm">${T_('One-tap groups:')}</span>${presets.map((p, i) => `<button class="pill cyan" data-a="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="muted sm">' + T_('Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.') + '</div>'}
       </section>
       ${this._htmlThisDevice()}
-      <span class="sec">Select a speaker to control it · Add to group it with ${esc(leader ? this._name(leader) : 'the current speaker')}</span>
+      <span class="sec">${esc(T_('Select a speaker to control it · Add to group it with {0}', leader ? this._name(leader) : T_('the current speaker')))}</span>
       <div class="spk">${sp.map((s) => {
         const e = s.entity_id, isLeader = e === leader, inGroup = added.includes(e), otherLeader = !isLeader && !inGroup ? this._leaderOf(e) : null;
         const solo = (this._config.no_group || []).includes(e) || (this._config.no_group || []).includes(leader);
         const can = leader && !isLeader && !solo && this._canGroup(leader, e);
         const pw = this._powerOf(e);
-        const st = s.state === 'playing' ? 'Playing' + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? 'Paused' : s.state === 'unavailable' ? 'Asleep · wakes when you play' : pw === false ? 'Off' : 'Idle';
-        const status = isLeader ? 'Controlling · ' + st : inGroup ? 'In this group' : otherLeader ? 'Grouped with ' + this._name(otherLeader) : st;
+        const st = s.state === 'playing' ? T_('Playing') + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? T_('Paused') : s.state === 'unavailable' ? T_('Asleep · wakes when you play') : pw === false ? T_('Off') : T_('Idle');
+        const status = isLeader ? T_('Controlling') + ' · ' + st : inGroup ? T_('In this group') : otherLeader ? T_('Grouped with {0}', this._name(otherLeader)) : st;
         let btn;
-        if (isLeader) btn = '<span class="tag">Main</span>';
-        else if (inGroup) btn = `<button class="pill sm red" data-a="unjoin" data-e="${e}">Remove</button>`;
-        else if (can) btn = `<button class="pill sm green" data-a="join" data-e="${e}">Add</button>`;
-        else btn = solo ? '' : '<span class="tag dash">Can’t group</span>';
-        const move = leaderPlaying && !isLeader && !inGroup && s.state !== 'playing' ? `<button class="pill sm cyan" data-a="move" data-e="${e}">Move music here</button>` : '';
+        if (isLeader) btn = `<span class="tag">${T_('Main')}</span>`;
+        else if (inGroup) btn = `<button class="pill sm red" data-a="unjoin" data-e="${e}">${T_('Remove')}</button>`;
+        else if (can) btn = `<button class="pill sm green" data-a="join" data-e="${e}">${T_('Add')}</button>`;
+        else btn = solo ? '' : `<span class="tag dash">${T_('Can’t group')}</span>`;
+        const move = leaderPlaying && !isLeader && !inGroup && s.state !== 'playing' ? `<button class="pill sm cyan" data-a="move" data-e="${e}">${T_('Move music here')}</button>` : '';
         return `<div class="scard ${isLeader || inGroup ? 'on' : ''}">
           <button class="spick" data-a="pick" data-e="${e}"><span class="orb">${I.speaker}</span><span class="stxt"><b>${esc(this._name(e))}</b><small>${esc(status)}</small></span></button>
-          <div class="sbtns">${pw === null ? '' : `<button class="pwr ${pw ? 'on' : ''}" data-a="power" data-e="${e}" aria-pressed="${pw}" aria-label="Turn ${esc(this._name(e))} ${pw ? 'off' : 'on'}" title="${pw ? 'On · tap to switch off' : 'Off · tap to switch on'}">${I.power}</button>`}${move}${isLeader ? '' : `<button class="pill sm cyan" data-a="pick" data-e="${e}">Select</button>`}${btn}</div></div>`;
+          <div class="sbtns">${pw === null ? '' : `<button class="pwr ${pw ? 'on' : ''}" data-a="power" data-e="${e}" aria-pressed="${pw}" aria-label="${esc(T_(pw ? 'Turn {0} off' : 'Turn {0} on', this._name(e)))}" title="${pw ? T_('On · tap to switch off') : T_('Off · tap to switch on')}">${I.power}</button>`}${move}${isLeader ? '' : `<button class="pill sm cyan" data-a="pick" data-e="${e}">${T_('Select')}</button>`}${btn}</div></div>`;
       }).join('')}</div>`;
   }
 
@@ -1688,7 +1706,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const items = (r && r.items) || [];
       this._lib[v] = more ? (this._lib[v] || []).concat(items) : items;
       this._libMore[v] = items.length === PAGE;
-    } catch (e) { this._lib[v] = []; this._toast('Couldn’t load ' + LIB_TITLE[v].toLowerCase(), true); }
+    } catch (e) { this._lib[v] = []; this._toast(T_('Couldn’t load ' + LIB_TITLE[v].toLowerCase()), true); }
     if (this._view === v) {
       const el = this._$('.view'), top = el.scrollTop;
       el.innerHTML = this._htmlLibrary(v);
@@ -1791,7 +1809,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const lib = (x) => /^library:\/\//.test((x && x.uri) || '') || (x && x.provider === 'library') ? 0 : 1;
     ['tracks', 'artists', 'albums', 'playlists', 'radio', 'podcasts'].forEach((k) => { if (Array.isArray(r[k])) r[k] = r[k].map((x, i) => [x, i]).sort((a, b) => lib(a[0]) - lib(b[0]) || a[1] - b[1]).map((x) => x[0]); });
     S.results = r;
-    if (failed && !Object.values(r).some((v) => Array.isArray(v) && v.length)) this._toast('Search didn’t work: ' + ((failed && failed.message) || failed), true);
+    if (failed && !Object.values(r).some((v) => Array.isArray(v) && v.length)) this._toast(T_('Search didn’t work: {0}', (failed && failed.message) || failed), true);
     S.busy = false; this._refreshResults();
     /* Nothing from your own library (a typo, or a different spelling)? Add close matches from it on top. */
     const any = Object.keys(r).some((k) => Array.isArray(r[k]) && r[k].some((x) => !lib(x)));
@@ -1862,10 +1880,10 @@ class MAEasyPlayerCard extends HTMLElement {
 
   async _instantMix() {
     const P = this._player, st = this._st(P);
-    if (!P || !st || !st.attributes.media_content_id) { this._toast('Play a song first', true); return; }
-    if (!this._mqEntry) { this._toast('Instant mix needs the Music Assistant Queue Actions integration', true); return; }
+    if (!P || !st || !st.attributes.media_content_id) { this._toast(T_('Play a song first'), true); return; }
+    if (!this._mqEntry) { this._toast(T_('Instant mix needs the Music Assistant Queue Actions integration'), true); return; }
     const a = st.attributes;
-    this._toast('Building an instant mix from ' + (a.media_title || 'this song') + '…');
+    this._toast(T_('Building an instant mix from {0}…', a.media_title || T_('this song')));
     try {
       /* 1) The mix_provider's copy of this song (Plex by default: best results, your own library).
          2) If that provider doesn't have it, the service the song is playing from (Tidal, Spotify, …),
@@ -1881,7 +1899,7 @@ class MAEasyPlayerCard extends HTMLElement {
           ((t && t.provider_mappings) || []).filter((pm) => pm.available !== false).forEach((pm) => add(pm.provider_instance, pm.item_id));
         } catch (e) { /* not known to MA */ }
       }
-      if (!tries.length) { this._toast('Couldn’t find this song in Music Assistant, so no mix', true); return; }
+      if (!tries.length) { this._toast(T_('Couldn’t find this song in Music Assistant, so no mix'), true); return; }
       let sim = [], from = null;
       for (const t of tries) {
         try { sim = (await this._ma('music/tracks/similar_tracks', { item_id: t.item, provider_instance_id_or_domain: t.prov, limit: 75 })) || []; } catch (e) { sim = []; }
@@ -1896,14 +1914,14 @@ class MAEasyPlayerCard extends HTMLElement {
         seen.add(key); uris.push(t.uri);
         if (uris.length >= (this._config.mix_size || 50)) break;
       }
-      if (!uris.length) { this._toast('No similar songs found for this song', true); return; }
+      if (!uris.length) { this._toast(T_('No similar songs found for this song'), true); return; }
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace_next' }, { entity_id: P });
       /* Remember where the mix started (the seed song) so Save can include songs already played. */
-      this._mixFrom = { player: P, title: a.media_title || 'Instant mix', uri: a.media_content_id };
+      this._mixFrom = { player: P, title: a.media_title || T_('Instant mix'), uri: a.media_content_id };
       lsSet('maep.mix.' + P, this._mixFrom);
-      this._toast('Instant mix: ' + uris.length + ' songs' + (fromLib ? ' from your library' : ' from ' + from.prov.split('--')[0]));
+      this._toast(fromLib ? T_('Instant mix: {0} songs from your library', uris.length) : T_('Instant mix: {0} songs from {1}', uris.length, from.prov.split('--')[0]));
       setTimeout(() => this._loadQueue(), 1500);
-    } catch (e) { this._toast('Instant mix failed: ' + ((e && e.message) || e), true); }
+    } catch (e) { this._toast(T_('Instant mix failed: {0}', (e && e.message) || e), true); }
   }
 
   /* ---------------- Sound (equalizer) ----------------
@@ -1945,35 +1963,35 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   async _eqOpen() {
     const P = this._player; if (!P) return;
-    if (!this._mqEntry) { this._toast('Sound settings need the Music Assistant Queue Actions integration', true); return; }
+    if (!this._mqEntry) { this._toast(T_('Sound settings need the Music Assistant Queue Actions integration'), true); return; }
     if (!this._entToPid || !this._entToPid[P]) await this._refreshReg();
     if (this._isGroupEnt(P) && !(this._maBase && this._maBase[this._entToPid[P]])) await this._loadPlayers();
     const targets = this._eqTargets(P);
-    if (!targets.length) { this._toast('Couldn’t find this speaker in Music Assistant', true); return; }
+    if (!targets.length) { this._toast(T_('Couldn’t find this speaker in Music Assistant'), true); return; }
     let cfg;
-    try { cfg = await this._ma('config/players/dsp/get', { player_id: targets[0] }); } catch (e) { this._toast('Couldn’t read the sound settings: ' + ((e && e.message) || e), true); return; }
+    try { cfg = await this._ma('config/players/dsp/get', { player_id: targets[0] }); } catch (e) { this._toast(T_('Couldn’t read the sound settings: {0}', (e && e.message) || e), true); return; }
     const tone = MAEasyPlayerCard._eqTone(cfg) || {};
     const clamp = (v) => Math.max(-12, Math.min(12, Math.round(Number(v) || 0)));
     const st = { on: !!(cfg && cfg.enabled), bass: clamp(tone.bass_level), mid: clamp(tone.mid_level), treble: clamp(tone.treble_level) };
     const others = ((cfg && cfg.filters) || []).filter((f) => f && f.type !== 'tone_control' && f.enabled !== false).length;
     const mp = this._maPlayers && this._maPlayers[this._entToPid[P]];
     const odd = (this._isGroupEnt(P) || (mp && mp.type === 'group')) && targets.length === 1 && targets[0] === this._entToPid[P];
-    const PRE = [['Flat', 0, 0, 0], ['Bass boost', 6, 0, 1], ['Vocals', -2, 4, 2], ['Bright', 0, 0, 5]];
+    const PRE = [['Flat', 0, 0, 0], ['Bass boost', 6, 0, 1], ['Vocals', -2, 4, 2], ['Bright', 0, 0, 5]].map(([n, ...v]) => [T_(n), ...v]);
     const who = targets.length > 1 ? targets.map((x) => this._eqPidName(x)).join(' + ') : this._name(P);
     const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
     const box = document.createElement('div'); box.className = 'ask eqask';
     const db = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' dB';
     const draw = () => {
       const pre = PRE.findIndex(([, b, m, t]) => st.on && st.bass === b && st.mid === m && st.treble === t);
-      box.innerHTML = `<div class="askcard eqcard" role="dialog" aria-label="Sound">
-        <div class="eqhead"><div class="eqttl"><span class="askq">Sound</span><span class="eqwho">${esc(who)}</span></div>
-          <button type="button" class="eqtgl ${st.on ? 'on' : ''}" data-x="toggle" role="switch" aria-checked="${st.on}" aria-label="Equalizer ${st.on ? 'on' : 'off'}"><span>${st.on ? 'On' : 'Off'}</span><i></i></button></div>
-        ${odd ? '<span class="askhint">Music Assistant can’t change the sound of this kind of group. Pick one of its speakers instead.</span>' : ''}
+      box.innerHTML = `<div class="askcard eqcard" role="dialog" aria-label="${T_('Sound')}">
+        <div class="eqhead"><div class="eqttl"><span class="askq">${T_('Sound')}</span><span class="eqwho">${esc(who)}</span></div>
+          <button type="button" class="eqtgl ${st.on ? 'on' : ''}" data-x="toggle" role="switch" aria-checked="${st.on}" aria-label="${st.on ? T_('Equalizer on') : T_('Equalizer off')}"><span>${st.on ? T_('On') : T_('Off')}</span><i></i></button></div>
+        ${odd ? '<span class="askhint">' + T_('Music Assistant can’t change the sound of this kind of group. Pick one of its speakers instead.') + '</span>' : ''}
         <div class="row wrap eqpre">${PRE.map(([n], i) => `<button type="button" class="pill sm ${pre === i ? 'sel' : ''}" data-x="pre" data-i="${i}">${esc(n)}</button>`).join('')}</div>
-        <div class="eqsl ${st.on ? '' : 'off'}">${[['bass', 'Bass'], ['mid', 'Mid'], ['treble', 'Treble']].map(([k, l]) => `
+        <div class="eqsl ${st.on ? '' : 'off'}">${[['bass', T_('Bass')], ['mid', T_('Mid')], ['treble', T_('Treble')]].map(([k, l]) => `
           <label class="eqrow"><span class="eqlbl">${l}</span><input type="range" min="-12" max="12" step="1" value="${st[k]}" data-k="${k}" aria-label="${l}"><span class="eqval">${db(st[k])}</span></label>`).join('')}</div>
-        <span class="askhint eqnote">${targets.length > 1 ? 'Applies to every speaker in this group. ' : ''}Saved in Music Assistant, so every screen uses it. Music may restart for a second after a change.${others ? ' Other sound settings set up in Music Assistant (' + others + ') are kept.' : ''}</span>
-        <div class="row askbtns"><button type="button" class="pill sm" data-x="pre" data-i="0">Reset</button><button type="button" class="pill sm green" data-x="close">Done</button></div></div>`;
+        <span class="askhint eqnote">${targets.length > 1 ? T_('Applies to every speaker in this group.') + ' ' : ''}${T_('Saved in Music Assistant, so every screen uses it. Music may restart for a second after a change.')}${others ? ' ' + T_('Other sound settings set up in Music Assistant ({0}) are kept.', others) : ''}</span>
+        <div class="row askbtns"><button type="button" class="pill sm" data-x="pre" data-i="0">${T_('Reset')}</button><button type="button" class="pill sm green" data-x="close">${T_('Done')}</button></div></div>`;
       box.querySelectorAll('input[type=range]').forEach((inp) => {
         inp.addEventListener('input', () => { st[inp.dataset.k] = +inp.value; inp.parentNode.querySelector('.eqval').textContent = db(+inp.value); });
         inp.addEventListener('change', () => { st[inp.dataset.k] = +inp.value; st.on = true; save(); draw(); });
@@ -2019,7 +2037,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._eqCache = this._eqCache || {};
     this._eqCache[this._player] = { cfg: { enabled: st.on }, at: Date.now() };
     this._onHass();
-    if (err) this._toast('Couldn’t save the sound' + (targets.length > 1 ? ' on every speaker' : '') + ': ' + ((err && err.message) || err), true);
+    if (err) this._toast(T_(targets.length > 1 ? 'Couldn’t save the sound on every speaker: {0}' : 'Couldn’t save the sound: {0}', (err && err.message) || err), true);
     return ok;
   }
 
@@ -2031,7 +2049,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<form class="askcard"><label class="sec" for="maep-ask">${esc(label)}</label>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
         <input id="maep-ask" type="text" autocomplete="off" enterkeyhint="done" value="${esc(def || '')}">
-        <div class="row askbtns"><button type="button" class="pill sm" data-x="cancel">Cancel</button><button type="submit" class="pill sm green">Save</button></div></form>`;
+        <div class="row askbtns"><button type="button" class="pill sm" data-x="cancel">${T_('Cancel')}</button><button type="submit" class="pill sm green">${T_('Save')}</button></div></form>`;
       const inp = box.querySelector('input');
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; inp.blur(); box.remove(); resolve(v); };
@@ -2049,7 +2067,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
-        <div class="row wrap askbtns">${noCancel || (opts.length === 1 && opts[0][0] === '') ? '' : '<button type="button" class="pill sm" data-x="">Cancel</button>'}${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
+        <div class="row wrap askbtns">${noCancel || (opts.length === 1 && opts[0][0] === '') ? '' : '<button type="button" class="pill sm" data-x="">' + T_('Cancel') + '</button>'}${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
       box.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x); else if (e.target === box) done(''); });
@@ -2079,7 +2097,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const qid = this._qQid || (this._st(P) && this._st(P).attributes.active_queue);
     this._do(this._ma('player_queues/' + k, { queue_id: qid, [k + '_enabled']: on })
       .catch((err) => { this._qState = Object.assign({}, this._qState, { [k]: !on }); this._renderTray(); throw err; }),
-    (k === 'crossfade' ? 'Smart fades ' : 'Autoplay ') + (on ? 'on' : 'off'));
+    T_(k === 'crossfade' ? (on ? 'Smart fades on' : 'Smart fades off') : (on ? 'Autoplay on' : 'Autoplay off')));
   }
 
   /* ---------------- favorites ---------------- */
@@ -2112,8 +2130,8 @@ class MAEasyPlayerCard extends HTMLElement {
         }
       }
       Object.keys(this._libFav).forEach((v) => { if (this._libFav[v]) this._lib[v] = null; });
-      this._toast(on ? 'Added to favorites' : 'Removed from favorites');
-    } catch (e) { it.fav = !on; this._sig = null; this._onHass(); this._toast('Couldn’t change the favorite: ' + ((e && e.message) || e), true); }
+      this._toast(on ? T_('Added to favorites') : T_('Removed from favorites'));
+    } catch (e) { it.fav = !on; this._sig = null; this._onHass(); this._toast(T_('Couldn’t change the favorite: {0}', (e && e.message) || e), true); }
   }
 
   /* ---------------- speaker power ---------------- */
@@ -2137,15 +2155,15 @@ class MAEasyPlayerCard extends HTMLElement {
 
   /* ---------------- play problems in plain words ---------------- */
   _problem(e, type) {
-    const what = WHAT[type] || 'item', msg = String((e && (e.message || e.code)) || e || '').trim();
+    const what = T_('this ' + (WHAT[type] || 'item')), msg = String((e && (e.message || e.code)) || e || '').trim();
     let t;
     if (/could not be found|not found|no longer available|could not find/i.test(msg)) t = what === 'station'
-      ? 'Music Assistant couldn’t find this station. Its source may have changed it: search for it again and add it to your library (a favorite station stays a favorite).'
-      : 'Music Assistant couldn’t find this ' + what + '. It may have been removed from its service.';
-    else if (/provider|service/i.test(msg) && /unavailable|not available|not loaded/i.test(msg)) t = 'The music service for this ' + what + ' isn’t available in Music Assistant right now.';
-    else if (/power|turn(ed)? on|unavailable|not powered/i.test(msg)) t = 'The speaker didn’t switch on, so Music Assistant couldn’t play this ' + what + '. Check the speaker’s power control in Music Assistant (Settings → Players → the speaker), and that the device it uses is available in Home Assistant.';
-    else t = 'Music Assistant couldn’t play this ' + what + '.';
-    this._askChoice('Couldn’t play that', [['', 'OK', 'green']], t + (msg ? '\n\nMusic Assistant said: ' + msg : ''));
+      ? T_('Music Assistant couldn’t find this station. Its source may have changed it: search for it again and add it to your library (a favorite station stays a favorite).')
+      : T_('Music Assistant couldn’t find {0}. It may have been removed from its service.', what);
+    else if (/provider|service/i.test(msg) && /unavailable|not available|not loaded/i.test(msg)) t = T_('The music service for {0} isn’t available in Music Assistant right now.', what);
+    else if (/power|turn(ed)? on|unavailable|not powered/i.test(msg)) t = T_('The speaker didn’t switch on, so Music Assistant couldn’t play {0}. Check the speaker’s power control in Music Assistant (Settings → Players → the speaker), and that the device it uses is available in Home Assistant.', what);
+    else t = T_('Music Assistant couldn’t play {0}.', what);
+    this._askChoice(T_('Couldn’t play that'), [['', T_('OK'), 'green']], t + (msg ? '\n\n' + T_('Music Assistant said: {0}', msg) : ''));
   }
   _playItem(uri, type, name, enqueue) {
     const P = this._player, tgt = { entity_id: P };
@@ -2155,7 +2173,7 @@ class MAEasyPlayerCard extends HTMLElement {
       return this._ma('player_queues/play_media', { queue_id: pid, media: [uri], option: enqueue || 'replace' });
     };
     return this._prep(P).then(() => this._playUri(uri, type, enqueue || 'replace', tgt).catch((e) => direct().catch(() => { throw e; })))
-      .then(() => { if (name) this._toast((enqueue === 'next' ? name + ' plays next' : enqueue === 'add' ? 'Added ' + name + ' to the queue' : 'Playing ' + name)); })
+      .then(() => { if (name) this._toast(T_(enqueue === 'next' ? '{0} plays next' : enqueue === 'add' ? 'Added {0} to the queue' : 'Playing {0}', name)); })
       .catch((e) => this._problem(e, type));
   }
 
@@ -2183,7 +2201,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!force && P[key] && Date.now() - (P[key + 'At'] || 0) < 600000) return;
     if (!this._mqEntry) { P[key] = []; this._renderPods(); return; }
     try { P[key] = ((await this._ma('music/' + (tab === 'books' ? 'audiobooks' : 'podcasts') + '/library_items', { limit: 500, order_by: 'sort_name' })) || []).filter((x) => x && x.uri); }
-    catch (e) { P[key] = []; this._toast('Couldn’t load ' + (tab === 'books' ? 'audiobooks' : 'podcasts'), true); }
+    catch (e) { P[key] = []; this._toast(tab === 'books' ? T_('Couldn’t load audiobooks') : T_('Couldn’t load podcasts'), true); }
     P[key + 'At'] = Date.now();
     this._renderPods();
   }
@@ -2229,38 +2247,38 @@ class MAEasyPlayerCard extends HTMLElement {
       const img = this._imgOf(sh) || this._podArt(sh.name);
       const eps = c ? c.list : null, n = P.epN || 60;
       const latest = eps && eps[0];
-      const rows = !eps ? '<div class="loading">Loading episodes…</div>'
-        : c.err ? `<p class="muted">Couldn’t load the episodes: ${esc(c.err)}</p>`
-        : !eps.length ? '<p class="muted">No episodes yet.</p>'
+      const rows = !eps ? '<div class="loading">' + T_('Loading episodes…') + '</div>'
+        : c.err ? `<p class="muted">${esc(T_('Couldn’t load the episodes: {0}', c.err))}</p>`
+        : !eps.length ? '<p class="muted">' + T_('No episodes yet.') + '</p>'
         : `<div class="eps">${eps.slice(0, n).map((x) => {
             const left = x.dur && x.resume && !x.played ? Math.max(0, x.dur - x.resume) : 0;
             const pct = left ? Math.min(100, Math.round((x.resume / x.dur) * 100)) : 0;
-            const meta = [ageLabel(x.date), x.played ? 'Played' : left ? lenLabel(left) + ' left' : lenLabel(x.dur)].filter(Boolean).join(' · ');
+            const meta = [ageLabel(x.date), x.played ? T_('Played') : left ? T_('{0} left', lenLabel(left)) : lenLabel(x.dur)].filter(Boolean).join(' · ');
             return `<button class="erow ${x.played ? 'played' : ''}" data-a="epplay" data-uri="${esc(x.uri)}" data-n="${esc(x.name)}">
               <span class="eplay">${x.played ? I.check : I.play}</span>
               <span class="qtxt"><b>${esc(x.name)}</b><small>${esc(meta)}</small>${pct ? `<span class="eprog"><i style="width:${pct}%"></i></span>` : ''}</span></button>`;
-          }).join('')}</div>${eps.length > n ? `<div class="morewrap"><button class="pill" data-a="epmore">Show more episodes (${eps.length - n} more)</button></div>` : ''}`;
-      return `<div class="libhead"><button class="pill sm" data-a="podback">${I.back}<span>Podcasts</span></button></div>
+          }).join('')}</div>${eps.length > n ? `<div class="morewrap"><button class="pill" data-a="epmore">${T_('Show more episodes ({0} more)', eps.length - n)}</button></div>` : ''}`;
+      return `<div class="libhead"><button class="pill sm" data-a="podback">${I.back}<span>${T_('Podcasts')}</span></button></div>
         <section class="pshow">
           <span class="pimg" style="background:${gradFor(sh.name)}">${img ? `<img src="${esc(img)}" alt="" data-pod="${esc(sh.name)}">` : I.podcast}</span>
           <div class="ptxt"><h3>${esc(sh.name)}</h3>${sh.publisher && sh.publisher.toLowerCase() !== String(sh.name).toLowerCase() ? `<span class="muted">${esc(sh.publisher)}</span>` : ''}
-            ${latest ? `<div class="row wrap"><button class="pill green" data-a="epplay" data-uri="${esc(latest.uri)}" data-n="${esc(latest.name)}">${I.play}<span>Play the latest episode</span></button></div>` : ''}</div>
+            ${latest ? `<div class="row wrap"><button class="pill green" data-a="epplay" data-uri="${esc(latest.uri)}" data-n="${esc(latest.name)}">${I.play}<span>${T_('Play the latest episode')}</span></button></div>` : ''}</div>
         </section>
-        <span class="sec">Episodes · newest first · tap to play</span>${rows}`;
+        <span class="sec">${T_('Episodes · newest first · tap to play')}</span>${rows}`;
     }
     const tab = P.tab === 'books' && this._bookCount ? 'books' : 'podcasts';
     const items = tab === 'books' ? P.books : P.shows;
     if (!items) this._loadPods(tab);
     const tabs = this._bookCount && this._podCount !== 0
-      ? `<div class="row"><button class="pill sm ${tab === 'podcasts' ? 'sel' : ''}" data-a="podtab" data-s="podcasts">${I.podcast}<span>Podcasts</span></button><button class="pill sm ${tab === 'books' ? 'sel' : ''}" data-a="podtab" data-s="books">${I.book}<span>Audiobooks</span></button></div>` : '';
-    const head = `<div class="libhead"><span class="sec">${tab === 'books' ? 'Audiobooks · tap to play or pick up where you stopped' : 'Your podcasts · tap a show for its episodes'}</span>${tabs}</div>`;
-    if (!items) return head + '<div class="loading">Loading…</div>';
-    if (!items.length) return head + `<p class="muted">${tab === 'books' ? 'No audiobooks in Music Assistant yet.' : 'No podcasts yet. Add shows in Music Assistant, or find them with Search.'}</p>`;
+      ? `<div class="row"><button class="pill sm ${tab === 'podcasts' ? 'sel' : ''}" data-a="podtab" data-s="podcasts">${I.podcast}<span>${T_('Podcasts')}</span></button><button class="pill sm ${tab === 'books' ? 'sel' : ''}" data-a="podtab" data-s="books">${I.book}<span>${T_('Audiobooks')}</span></button></div>` : '';
+    const head = `<div class="libhead"><span class="sec">${tab === 'books' ? T_('Audiobooks · tap to play or pick up where you stopped') : T_('Your podcasts · tap a show for its episodes')}</span>${tabs}</div>`;
+    if (!items) return head + '<div class="loading">' + T_('Loading…') + '</div>';
+    if (!items.length) return head + `<p class="muted">${tab === 'books' ? T_('No audiobooks in Music Assistant yet.') : T_('No podcasts yet. Add shows in Music Assistant, or find them with Search.')}</p>`;
     return head + `<div class="grid">${items.map((it) => this._ptile(it, tab === 'books')).join('')}</div>`;
   }
   _playEp(uri, name) {
     const P = this._player;
-    if (!P) { this._toast('Choose a speaker first', true); this._view = 'speakers'; this._renderAll(); return; }
+    if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
     this._playItem(uri, 'podcast_episode', name);
     this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
   }
@@ -2270,10 +2288,10 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlTranscript(uri) {
     const key = 'tr|' + uri, L = this._lyrCache[key];
     const wrap = (inner, cls) => `<div class="lyrbox tr ${cls || ''}" data-k="${esc(key)}">${inner}</div>`;
-    if (!L) { this._loadTranscript(uri); return wrap('<p class="lyrmsg">Finding the transcript…</p>'); }
+    if (!L) { this._loadTranscript(uri); return wrap('<p class="lyrmsg">' + T_('Finding the transcript…') + '</p>'); }
     if (L.lines) return wrap(`<div class="lyrin">${L.lines.map((x, i) => `<p class="ll" data-a="lseek" data-t="${x.t}" data-i="${i}">${x.who ? `<span class="who">${esc(x.who)}</span>` : ''}${esc(x.text)}</p>`).join('')}</div>`);
     if (L.plain) return wrap(`<div class="lyrin">${L.plain.map((t) => `<p class="ll">${esc(t) || '&nbsp;'}</p>`).join('')}</div>`, 'plain');
-    return wrap('<p class="lyrmsg">' + (L.error ? 'Couldn’t load the transcript' : 'No transcript for this episode') + '</p>');
+    return wrap('<p class="lyrmsg">' + (L.error ? T_('Couldn’t load the transcript') : T_('No transcript for this episode')) + '</p>');
   }
   async _loadTranscript(uri) {
     const key = 'tr|' + uri;
@@ -2364,30 +2382,30 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   async _sleepOpen() {
     const P = this._player; if (!P) return;
-    if (!this._mqEntry) { this._toast('The sleep timer needs the Music Assistant Queue Actions integration', true); return; }
+    if (!this._mqEntry) { this._toast(T_('The sleep timer needs the Music Assistant Queue Actions integration'), true); return; }
     await this._sleepPeek(true);
     const pid = this._sleepPid(P);
-    if (!pid) { this._toast('Couldn’t find this speaker in Music Assistant', true); return; }
+    if (!pid) { this._toast(T_('Couldn’t find this speaker in Music Assistant'), true); return; }
     const left = this._sleepLeft();
-    const opts = [15, 30, 45, 60, 90].map((m) => [String(m), m + ' min', 'cyan']);
-    if (left) opts.unshift(['off', 'Turn off', 'red']);
-    const v = await this._askChoice('Sleep timer · ' + this._name(P), opts, left ? 'Music stops in ' + left + ' min. Pick a new time to change it.' : 'Music stops by itself after the time you pick, even with no screen open.');
+    const opts = [15, 30, 45, 60, 90].map((m) => [String(m), T_('{0} min', m), 'cyan']);
+    if (left) opts.unshift(['off', T_('Turn off'), 'red']);
+    const v = await this._askChoice(T_('Sleep timer') + ' · ' + this._name(P), opts, left ? T_('Music stops in {0} min. Pick a new time to change it.', left) : T_('Music stops by itself after the time you pick, even with no screen open.'));
     if (!v) return;
     this._sleepAt = this._sleepAt || {};
     if (v === 'off') {
       this._sleepAt[pid] = null; this._onHass();
-      this._do(this._ma('players/sleep_timer/clear', { player_id: pid }), 'Sleep timer off');
+      this._do(this._ma('players/sleep_timer/clear', { player_id: pid }), T_('Sleep timer off'));
     } else {
       const sec = (+v) * 60;
       this._sleepAt[pid] = Date.now() / 1000 + sec; this._onHass();
-      this._do(this._ma('players/sleep_timer/set', { player_id: pid, seconds: sec }).then((r) => { if (typeof r === 'number') { this._sleepAt[pid] = r; this._onHass(); } }), 'Music stops in ' + v + ' min');
+      this._do(this._ma('players/sleep_timer/set', { player_id: pid, seconds: sec }).then((r) => { if (typeof r === 'number') { this._sleepAt[pid] = r; this._onHass(); } }), T_('Music stops in {0} min', v));
     }
   }
 
   /* save_playlist: save the current song plus everything in Up next as a new Music Assistant playlist. */
   async _saveQueue() {
     const P = this._player, st = this._st(P);
-    if (!P || !this._mqEntry) { this._toast('Saving needs the Music Assistant Queue Actions integration', true); return; }
+    if (!P || !this._mqEntry) { this._toast(T_('Saving needs the Music Assistant Queue Actions integration'), true); return; }
     const curId = st && st.attributes.media_content_id;
     let mf = (this._mixFrom && this._mixFrom.player === P ? this._mixFrom : null) || lsGet('maep.mix.' + P, null);
     /* The whole queue, including songs that already played. */
@@ -2403,7 +2421,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (start < 0) {
         mf = null; start = ci;
         if (ci > 0) {
-          const pick = await this._askChoice('Include the ' + ci + ' song' + (ci === 1 ? '' : 's') + ' that already played?', [['no', 'No, start with this song'], ['yes', 'Yes, include them', 'green']]);
+          const pick = await this._askChoice(ci === 1 ? T_('Include the song that already played?') : T_('Include the {0} songs that already played?', ci), [['no', T_('No, start with this song')], ['yes', T_('Yes, include them'), 'green']]);
           if (!pick) return;
           if (pick === 'yes') start = 0;
         }
@@ -2412,19 +2430,19 @@ class MAEasyPlayerCard extends HTMLElement {
     }
     const uris = [];
     picked.forEach((u) => { if (u && !uris.includes(u)) uris.push(u); });
-    if (!uris.length) { this._toast('Nothing in the queue to save', true); return; }
-    const def = mf ? 'Mix · ' + mf.title : 'Up next · ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    const name = await this._askName('Name this playlist · ' + uris.length + ' songs', def);
+    if (!uris.length) { this._toast(T_('Nothing in the queue to save'), true); return; }
+    const def = mf ? T_('Mix') + ' · ' + mf.title : T_('Up next') + ' · ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const name = await this._askName(T_('Name this playlist') + ' · ' + T_('{0} songs', uris.length), def);
     if (!name) return;
-    this._toast('Saving “' + name + '”…');
+    this._toast(T_('Saving “{0}”…', name));
     try {
       const pl = await this._ma('music/playlists/create_playlist', { name });
       const id = pl && (pl.item_id != null ? pl.item_id : pl.id);
-      if (id == null) throw new Error('Music Assistant didn’t return the new playlist');
+      if (id == null) throw new Error(T_('Music Assistant didn’t return the new playlist'));
       await this._ma('music/playlists/add_playlist_tracks', { db_playlist_id: String(id), uris });
       this._lib.playlists = null;
-      this._toast('Saved “' + name + '” · ' + uris.length + ' songs');
-    } catch (e) { this._toast('Couldn’t save the playlist: ' + ((e && e.message) || e), true); }
+      this._toast(T_('Saved “{0}”', name) + ' · ' + T_('{0} songs', uris.length));
+    } catch (e) { this._toast(T_('Couldn’t save the playlist: {0}', (e && e.message) || e), true); }
   }
 
   /* ---------------- events ---------------- */
@@ -2443,9 +2461,9 @@ class MAEasyPlayerCard extends HTMLElement {
     this._pressT = setTimeout(() => {
       this._suppressClick = true;
       const i = +b.dataset.i, cfgN = (this._config.presets || []).length;
-      if (i < cfgN) { this._toast('That group is set in the card config'); return; }
+      if (i < cfgN) { this._toast(T_('That group is set in the card config')); return; }
       const saved = lsGet('maep.presets', []); const p = saved[i - cfgN];
-      if (p && confirm('Delete the one-tap group “' + p.name + '”?')) { saved.splice(i - cfgN, 1); lsSet('maep.presets', saved); this._renderView(); }
+      if (p && confirm(T_('Delete the one-tap group “{0}”?', p.name))) { saved.splice(i - cfgN, 1); lsSet('maep.presets', saved); this._renderView(); }
     }, 650);
   }
 
@@ -2476,7 +2494,7 @@ class MAEasyPlayerCard extends HTMLElement {
       } break;
       case 'next': if (P) this._do(this._svc('media_player', 'media_next_track', {}, tgt)); break;
       case 'prev': if (P) this._do(this._svc('media_player', 'media_previous_track', {}, tgt)); break;
-      case 'stop': this._lastMeta = null; if (P) { this._stopAt[P] = Date.now(); delete this._pz[P]; this._opt = null; this._queue = []; this._sig = null; this._onHass(); this._renderTray(); this._do(this._svc('media_player', 'media_stop', {}, tgt), 'Stopped'); } break;
+      case 'stop': this._lastMeta = null; if (P) { this._stopAt[P] = Date.now(); delete this._pz[P]; this._opt = null; this._queue = []; this._sig = null; this._onHass(); this._renderTray(); this._do(this._svc('media_player', 'media_stop', {}, tgt), T_('Stopped')); } break;
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
       case 'gvols': { const k = this._groupKey(this._groupRows()); this._gvKey = this._gvKey === k ? null : k; this._renderView(); this._$('.groupico')?.focus({ preventScroll: true }); break; }
@@ -2494,14 +2512,14 @@ class MAEasyPlayerCard extends HTMLElement {
         const sc = this._config.stop_all_script;
         const p = sc && H.states[sc] ? this._svc('script', 'turn_on', {}, { entity_id: sc })
           : this._svc('media_player', 'media_stop', {}, { entity_id: this._speakers().filter((s) => s.state === 'playing').map((s) => s.entity_id) });
-        this._do(p, 'Stopping all music');
+        this._do(p, T_('Stopping all music'));
         break;
       }
       case 'mix': this._instantMix(); break;
       case 'tdon': this._tdTurnOn(); break;
       case 'tdoff': maepTD().stop(); break;
       case 'tdtoken': lsSet('maep.td.token', ''); maepTD().stop(); this._tdTurnOn(); break;
-      case 'tdname': this._askName('Speaker name', maepTD().name).then((nm) => { if (nm && nm !== maepTD().name) { lsSet('maep.td.name', nm); this._toast('Renamed — reconnecting…'); this._tdRename(); } }); break;
+      case 'tdname': this._askName(T_('Speaker name'), maepTD().name).then((nm) => { if (nm && nm !== maepTD().name) { lsSet('maep.td.name', nm); this._toast(T_('Renamed — reconnecting…')); this._tdRename(); } }); break;
       case 'eq': this._eqOpen(); break;
       case 'lyrics': {
         const le = this._config.lyrics_entity;
@@ -2541,7 +2559,7 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
-      case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), 'Queue cleared'); break;
+      case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), T_('Queue cleared')); break;
       case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
@@ -2549,7 +2567,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'gplay': this._playGenre(b.dataset.id, b.dataset.n); break;
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
-        if (!P) { this._toast('Choose a speaker first', true); this._view = 'speakers'; this._renderAll(); break; }
+        if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
         this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
@@ -2580,7 +2598,7 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'qset': this._qSet(b.dataset.k); break;
-      case 'info': { const t = MAEP_INFO[b.dataset.i]; if (t) this._askChoice(t[0], [['', 'OK', 'green']], t[1]); break; }
+      case 'info': { const t = MAEP_INFO[b.dataset.i]; if (t) this._askChoice(T_(t[0]), [['', T_('OK'), 'green']], T_(t[1])); break; }
       case 'sleep': this._sleepOpen(); break;
       case 'sort': { const v = this._view; this._libSort[v] = b.dataset.s; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
       case 'more': this._loadLib(this._view, true); b.textContent = 'Loading…'; break;
@@ -2590,17 +2608,17 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'pick': this._manualAt = Date.now(); this._pz = {}; this._opt = null; this._player = b.dataset.e; lsSet('maep.player', this._player); this._sig = null; this._queue = []; this._view = 'now'; this._renderAll(); this._loadQueue(); break;
       case 'join': if (P) this._do(this._svc('media_player', 'join', { group_members: [b.dataset.e] }, tgt), 'Added ' + this._name(b.dataset.e)); break;
       case 'unjoin': this._do(this._svc('media_player', 'unjoin', {}, { entity_id: b.dataset.e }), 'Removed ' + this._name(b.dataset.e)); break;
-      case 'ungroup': { const added = this._addedMembers(P); if (added.length) this._do(this._svc('media_player', 'unjoin', {}, { entity_id: added }), 'Ungrouped'); break; }
+      case 'ungroup': { const added = this._addedMembers(P); if (added.length) this._do(this._svc('media_player', 'unjoin', {}, { entity_id: added }), T_('Ungrouped')); break; }
       case 'move': if (P) {
         const to = b.dataset.e; this._manualAt = Date.now();
         this._do(this._prep(to).then(() => this._svc('music_assistant', 'transfer_queue', { source_player: P, auto_play: true }, { entity_id: to })).then(() => {
           this._player = to; lsSet('maep.player', to); this._sig = null; this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 1500);
-        }), 'Moving music to ' + this._name(to));
+        }), T_('Moving music to {0}', this._name(to)));
       } break;
       case 'savepreset': {
         const added = this._addedMembers(P); if (!added.length) break;
-        this._askName('Name this group (e.g. "Downstairs")', '').then((name) => {
-          if (name) { const saved = lsGet('maep.presets', []); saved.push({ name, leader: P, members: added }); lsSet('maep.presets', saved); this._renderView(); this._toast('Saved “' + name + '”'); }
+        this._askName(T_('Name this group (e.g. "Downstairs")'), '').then((name) => {
+          if (name) { const saved = lsGet('maep.presets', []); saved.push({ name, leader: P, members: added }); lsSet('maep.presets', saved); this._renderView(); this._toast(T_('Saved “{0}”', name)); }
         });
         break;
       }
@@ -3075,6 +3093,7 @@ const MAEP_ED_LABELS = {
   sendspin_library: 'Location of ma-easy-player-sendspin.js',
   ma_url: 'Music Assistant web address',
   config_entry_id: 'Music Assistant config entry ID',
+  language: 'Language',
   discover_rows: 'Discover page rows',
   genre_limit: 'Genres shown on Discover',
   genre_min_tracks: 'Hide genres with fewer songs than',
@@ -3109,11 +3128,12 @@ const MAEP_ED_HELP = {
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
   search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
+  language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
 
 class MAEasyPlayerCardEditor extends HTMLElement {
-  setConfig(config) { this._config = Object.assign({}, config || {}); this._render(); }
-  set hass(hass) { this._hass = hass; if (this._form) this._form.hass = hass; else this._render(); }
+  setConfig(config) { this._config = Object.assign({}, config || {}); maepSetLang(this._hass, this._config); this._render(); }
+  set hass(hass) { this._hass = hass; const ch = maepSetLang(hass, this._config); if (this._form && !ch) this._form.hass = hass; else this._render(); }
 
   connectedCallback() {
     /* Make sure HA has loaded its pickers (ha-form, entity picker) before the form draws. */
@@ -3145,14 +3165,14 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     const perSpeaker = (name, title, sel) => ({ type: 'expandable', name, title, icon: 'mdi:speaker',
       schema: sp.length ? sp.map((s) => ({ name: s.e, label: s.n, selector: sel })) : [] });
     const out = [
-      { type: 'expandable', name: 'maep_speakers', flatten: true, expanded: true, title: 'Speakers', icon: 'mdi:speaker-multiple', schema: [
+      { type: 'expandable', name: 'maep_speakers', flatten: true, expanded: true, title: T_('Speakers'), icon: 'mdi:speaker-multiple', schema: [
         { name: 'entity', selector: mp },
         { name: 'include', selector: mpMany },
         { name: 'exclude', selector: mpMany },
         { name: 'pinned', selector: mpMany },
         { name: 'no_group', selector: mpMany },
       ] },
-      { type: 'expandable', name: 'maep_layout', flatten: true, title: 'Layout and buttons', icon: 'mdi:view-dashboard-outline', schema: [
+      { type: 'expandable', name: 'maep_layout', flatten: true, title: T_('Layout and buttons'), icon: 'mdi:view-dashboard-outline', schema: [
         { name: 'compact', selector: { boolean: {} } },
         { name: 'display_only', selector: { boolean: {} } },
         { name: 'min_height', selector: num(200, 2000, 10, 'px') },
@@ -3163,17 +3183,17 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
       ] },
-      { type: 'expandable', name: 'maep_menu', flatten: true, title: 'Menu buttons', icon: 'mdi:menu', schema: [
+      { type: 'expandable', name: 'maep_menu', flatten: true, title: T_('Menu buttons'), icon: 'mdi:menu', schema: [
         ...MENU_OPTIONAL.map((id) => ({ name: 'show_' + id, selector: { boolean: {} } })),
       ] },
-      { type: 'expandable', name: 'maep_fs', flatten: true, title: 'Full screen', icon: 'mdi:fullscreen', schema: [
+      { type: 'expandable', name: 'maep_fs', flatten: true, title: T_('Full screen'), icon: 'mdi:fullscreen', schema: [
         { name: 'fullscreen', selector: { boolean: {} } },
         ...(c.fullscreen ? [
           { name: 'fullscreen_idle', selector: num(0, 3600, 1, 's') },
           { name: 'fullscreen_return', selector: num(0, 3600, 1, 's') },
         ] : []),
       ] },
-      { type: 'expandable', name: 'maep_lyrics', flatten: true, title: 'Lyrics and transcripts', icon: 'mdi:microphone-variant', schema: [
+      { type: 'expandable', name: 'maep_lyrics', flatten: true, title: T_('Lyrics and transcripts'), icon: 'mdi:microphone-variant', schema: [
         { name: 'lyrics', selector: { boolean: {} } },
         { name: 'transcripts', selector: { boolean: {} } },
         ...(c.lyrics ? [
@@ -3181,7 +3201,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
           { name: 'lyrics_offset', selector: num(-10, 10, 0.5, 's') },
         ] : []),
       ] },
-      { type: 'expandable', name: 'maep_features', flatten: true, title: 'Playback features', icon: 'mdi:playlist-music', schema: [
+      { type: 'expandable', name: 'maep_features', flatten: true, title: T_('Playback features'), icon: 'mdi:playlist-music', schema: [
         { name: 'save_playlist', selector: { boolean: {} } },
         { name: 'favorites', selector: { boolean: {} } },
         { name: 'power_buttons', selector: { boolean: {} } },
@@ -3197,7 +3217,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
           { name: 'mix_size', selector: num(10, 200, 5) },
         ] : []),
       ] },
-      { type: 'expandable', name: 'maep_td', flatten: true, title: 'This device as a speaker (experimental)', icon: 'mdi:cellphone-sound', schema: [
+      { type: 'expandable', name: 'maep_td', flatten: true, title: T_('This device as a speaker (experimental)'), icon: 'mdi:cellphone-sound', schema: [
         { name: 'this_device', selector: { boolean: {} } },
         ...(c.this_device ? [
           { name: 'ma_token', selector: { text: { type: 'password' } } },
@@ -3205,11 +3225,11 @@ class MAEasyPlayerCardEditor extends HTMLElement {
           { name: 'sendspin_library', selector: { text: {} } },
         ] : []),
       ] },
-      perSpeaker('before_play_scripts', 'Wake speakers before playing (script per speaker)', { entity: { domain: 'script' } }),
-      perSpeaker('volume_entities', 'Volume control (receiver or number helper per speaker)', { entity: { domain: ['media_player', 'input_number'] } }),
-      perSpeaker('mute_scripts', 'Mute button (script per speaker)', { entity: { domain: 'script' } }),
-      perSpeaker('mute_states', 'Mute icon (on/off helper per speaker)', { entity: { domain: 'input_boolean' } }),
-      { type: 'expandable', name: 'maep_adv', flatten: true, title: 'Advanced', icon: 'mdi:cog-outline', schema: [
+      perSpeaker('before_play_scripts', T_('Wake speakers before playing (script per speaker)'), { entity: { domain: 'script' } }),
+      perSpeaker('volume_entities', T_('Volume control (receiver or number helper per speaker)'), { entity: { domain: ['media_player', 'input_number'] } }),
+      perSpeaker('mute_scripts', T_('Mute button (script per speaker)'), { entity: { domain: 'script' } }),
+      perSpeaker('mute_states', T_('Mute icon (on/off helper per speaker)'), { entity: { domain: 'input_boolean' } }),
+      { type: 'expandable', name: 'maep_adv', flatten: true, title: T_('Advanced'), icon: 'mdi:cog-outline', schema: [
         { name: 'ma_url', selector: { text: {} } },
         { name: 'config_entry_id', selector: { text: {} } },
         { name: 'discover_rows', selector: num(1, 50, 1) },
@@ -3217,6 +3237,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'genre_min_tracks', selector: num(0, 500, 1) },
         { name: 'genre_shuffle_size', selector: num(10, 500, 10) },
         { name: 'search_limit', selector: num(5, 200, 5) },
+        { name: 'language', selector: { select: { mode: 'dropdown', options: [{ value: '', label: T_('Automatic (Home Assistant language)') }, { value: 'en', label: 'English' }, { value: 'de', label: 'Deutsch' }] } } },
       ] },
     ];
     return out;
@@ -3234,12 +3255,12 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         </style><div id="f"></div><div class="note" id="n"></div>`;
     }
     const host = this._root.getElementById('f');
-    if (!customElements.get('ha-form')) { host.innerHTML = '<div class="fallback">Loading editor… If this stays, use “Show code editor”.</div>'; this._form = null; return; }
+    if (!customElements.get('ha-form')) { host.innerHTML = '<div class="fallback">' + T_('Loading editor… If this stays, use “Show code editor”.') + '</div>'; this._form = null; return; }
     if (!this._form) {
       host.innerHTML = '';
       this._form = document.createElement('ha-form');
-      this._form.computeLabel = (s) => MAEP_ED_LABELS[s.name] || s.label || s.name;
-      this._form.computeHelper = (s) => MAEP_ED_HELP[s.name] || '';
+      this._form.computeLabel = (s) => (MAEP_ED_LABELS[s.name] ? T_(MAEP_ED_LABELS[s.name]) : s.label || s.name);
+      this._form.computeHelper = (s) => (MAEP_ED_HELP[s.name] ? T_(MAEP_ED_HELP[s.name]) : '');
       this._form.addEventListener('value-changed', (ev) => { ev.stopPropagation(); this._changed(ev.detail.value); });
       host.appendChild(this._form);
     }
@@ -3247,11 +3268,12 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     this._form.data = Object.assign({}, MAEP_ED_DEFAULTS, this._config);
     this._form.schema = this._schema();
     const extras = [];
-    if ((this._config.chips || []).length) extras.push(`${this._config.chips.length} top button${this._config.chips.length > 1 ? 's' : ''} (chips)`);
-    if ((this._config.presets || []).length) extras.push(`${this._config.presets.length} one-tap group${this._config.presets.length > 1 ? 's' : ''} (presets)`);
+    const nc = (this._config.chips || []).length, np = (this._config.presets || []).length;
+    if (nc) extras.push(T_(nc > 1 ? '{0} top buttons (chips)' : '{0} top button (chips)', nc));
+    if (np) extras.push(T_(np > 1 ? '{0} one-tap groups (presets)' : '{0} one-tap group (presets)', np));
     this._root.getElementById('n').innerHTML = extras.length
-      ? `<b>Kept as they are:</b> ${extras.join(' and ')}. Edit those with “Show code editor”.`
-      : 'Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.';
+      ? `<b>${T_('Kept as they are:')}</b> ${extras.join(' ' + T_('and') + ' ')}. ${T_('Edit those with “Show code editor”.')}`
+      : T_('Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.');
   }
 
   _changed(v) {
@@ -3275,6 +3297,203 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     }
   }
 }
+/* German. Keys are the English texts used in the card; see T_() at the top of this file. */
+const MAEP_STRINGS = {
+  de: {
+    // navigation and titles
+    'Now Playing': 'Läuft gerade', 'Discover': 'Entdecken', 'Playlists': 'Playlists', 'Artists': 'Künstler', 'Albums': 'Alben',
+    'Radio': 'Radio', 'Radio stations': 'Radiosender', 'Podcasts': 'Podcasts', 'Search': 'Suche', 'Speakers': 'Lautsprecher', 'Home': 'Start',
+    'Music sections': 'Musikbereiche', 'Choose a speaker': 'Lautsprecher wählen', 'On': 'An', 'Off': 'Aus', 'Stop all music': 'Alle Musik stoppen', 'Zone': 'Zone',
+    // this device
+    'Could not reach Music Assistant': 'Music Assistant ist nicht erreichbar',
+    'Music Assistant did not answer': 'Music Assistant hat nicht geantwortet',
+    'This dashboard is open through a secure (https) address, so the browser won’t connect to Music Assistant at {0}. Open Home Assistant with its local http address at home, or set this_device_url to an https address for Music Assistant.': 'Dieses Dashboard ist über eine sichere (https-)Adresse geöffnet, deshalb verbindet sich der Browser nicht mit Music Assistant unter {0}. Öffne Home Assistant zu Hause über die lokale http-Adresse oder setze this_device_url auf eine https-Adresse für Music Assistant.',
+    'Couldn’t connect: {0}': 'Verbindung fehlgeschlagen: {0}',
+    'Music Assistant didn’t accept the access token': 'Music Assistant hat den Zugriffstoken nicht akzeptiert',
+    'Can’t reach Music Assistant at {0} — retrying…': 'Music Assistant unter {0} nicht erreichbar, neuer Versuch …',
+    'Music Assistant access token': 'Music-Assistant-Zugriffstoken',
+    'In Music Assistant, open your profile → Long-lived access tokens → Create, then paste the token here. It’s kept on this device only.': 'Öffne in Music Assistant dein Profil → Langlebige Zugriffstoken → Erstellen und füge den Token hier ein. Er bleibt nur auf diesem Gerät gespeichert.',
+    'My phone': 'Mein Handy', 'This browser': 'Dieser Browser', 'This phone': 'Dieses Handy', 'Speaker name': 'Name des Lautsprechers',
+    'How this phone shows in Music Assistant and Home Assistant.': 'So erscheint dieses Handy in Music Assistant und Home Assistant.',
+    'How this browser shows in Music Assistant and Home Assistant.': 'So erscheint dieser Browser in Music Assistant und Home Assistant.',
+    'Connected · selected': 'Verbunden · ausgewählt', 'Connected · ready to play': 'Verbunden · bereit',
+    'Connected · adding it to Home Assistant…': 'Verbunden · wird zu Home Assistant hinzugefügt …',
+    'Play here': 'Hier abspielen', 'Turn off': 'Ausschalten', 'Turn on': 'Einschalten', 'Connecting…': 'Verbinde …',
+    'Needs a Music Assistant access token': 'Braucht einen Music-Assistant-Zugriffstoken', 'Try again': 'Nochmal versuchen', 'Change token': 'Token ändern',
+    'Off · turn on to play music on this phone': 'Aus · einschalten, um Musik auf diesem Handy zu hören',
+    'Off · turn on to play music on this browser': 'Aus · einschalten, um Musik in diesem Browser zu hören',
+    'In the Home Assistant app, music stops a few seconds after the screen locks. To keep listening with the screen off, open this dashboard in Chrome.': 'In der Home-Assistant-App stoppt die Musik ein paar Sekunden nach dem Sperren des Bildschirms. Wenn du bei ausgeschaltetem Bildschirm weiterhören willst, öffne das Dashboard in Chrome.',
+    'Rename': 'Umbenennen', 'Couldn’t do that: {0}': 'Das hat nicht geklappt: {0}',
+    'Renamed — reconnecting…': 'Umbenannt, verbinde neu …',
+    // lyrics
+    'Finding lyrics…': 'Suche Songtext …', 'Couldn’t reach the lyrics service': 'Songtext-Dienst nicht erreichbar', 'Instrumental': 'Instrumental',
+    'Install “Music Assistant Queue Actions” (mass_queue) to see the queue.': 'Installiere „Music Assistant Queue Actions“ (mass_queue), um die Warteschlange zu sehen.',
+    'Lyrics not synced to this song': 'Songtext nicht synchron zum Song', 'No lyrics found for this song': 'Kein Songtext für diesen Song gefunden',
+    // now playing
+    'Pause': 'Pause', 'Play': 'Abspielen', 'Live radio': 'Live-Radio', 'No speaker selected': 'Kein Lautsprecher ausgewählt',
+    'Pick one on the Speakers screen.': 'Wähle einen unter „Lautsprecher“.',
+    'Loading next song on {0}': 'Lade nächsten Song auf {0}', 'Playing on {0}': 'Läuft auf {0}', 'Paused on {0}': 'Pausiert auf {0}', 'Nothing playing on {0}': 'Nichts läuft auf {0}',
+    'Remove from favorites': 'Aus Favoriten entfernen', 'Add to favorites': 'Zu Favoriten hinzufügen', 'Favorite': 'Favorit',
+    'Show art': 'Cover der Sendung', 'Album art': 'Albumcover', 'Pick some music': 'Such dir Musik aus',
+    'Start a playlist, artist, album or station from the menu.': 'Starte im Menü eine Playlist, einen Künstler, ein Album oder einen Sender.',
+    'Back 10 seconds': '10 Sekunden zurück', 'Ahead 30 seconds': '30 Sekunden vor', 'Shuffle': 'Zufallswiedergabe',
+    'Previous track': 'Vorheriger Titel', 'Next track': 'Nächster Titel', 'Repeat': 'Wiederholen', 'Stop': 'Stopp',
+    'Sleep timer': 'Sleep-Timer', '{0} min left': 'noch {0} min',
+    'Sound (equalizer on)': 'Klang (Equalizer an)', 'Sound (equalizer off)': 'Klang (Equalizer aus)', 'Sound': 'Klang',
+    'Unmute': 'Ton an', 'Mute': 'Stumm', 'Volume down': 'Leiser', 'Volume up': 'Lauter', '{0} volume down': '{0} leiser', '{0} volume up': '{0} lauter',
+    'Show menus': 'Menüs zeigen', 'Full screen': 'Vollbild', 'Hide transcript': 'Transkript ausblenden', 'Show transcript': 'Transkript zeigen', 'Transcript': 'Transkript',
+    'Hide lyrics': 'Songtext ausblenden', 'Show lyrics': 'Songtext zeigen', 'Lyrics': 'Songtext', 'Instant mix': 'Sofort-Mix',
+    // queue
+    'Up next': 'Als Nächstes', '{0} songs': '{0} Songs', 'empty': 'leer', 'Save as a playlist': 'Als Playlist speichern', 'Save': 'Speichern', 'Clear': 'Leeren',
+    'Close queue': 'Warteschlange schließen', 'Smart fades': 'Überblenden', 'Autoplay': 'Autoplay', 'About {0}': 'Über {0}',
+    'Move up': 'Nach oben', 'Move down': 'Nach unten', 'Remove from queue': 'Aus Warteschlange entfernen',
+    'Couldn’t load the queue: {0}': 'Warteschlange konnte nicht geladen werden: {0}',
+    'Queue is empty. Pick a playlist, artist or station to start something new.': 'Die Warteschlange ist leer. Wähle eine Playlist, einen Künstler oder einen Sender, um etwas Neues zu starten.',
+    'Songs blend into each other instead of stopping between tracks. Where Music Assistant has analysed the songs, it matches the beats. Set per speaker.': 'Songs gehen ineinander über, statt zwischen den Titeln zu stoppen. Wo Music Assistant die Songs analysiert hat, passt es den Takt an. Gilt pro Lautsprecher.',
+    'When Up next runs out, Music Assistant keeps adding songs so the music doesn’t stop. Choose how it picks them (similar songs, your library or a playlist) in Music Assistant’s settings.': 'Wenn „Als Nächstes“ leer ist, fügt Music Assistant weitere Songs hinzu, damit die Musik nicht aufhört. Wie es sie auswählt (ähnliche Songs, deine Bibliothek oder eine Playlist), stellst du in den Einstellungen von Music Assistant ein.',
+    'Smart fades on': 'Überblenden an', 'Smart fades off': 'Überblenden aus', 'Autoplay on': 'Autoplay an', 'Autoplay off': 'Autoplay aus',
+    'Queue cleared': 'Warteschlange geleert',
+    // library
+    'Favorite playlists': 'Lieblings-Playlists', 'Favorite artists': 'Lieblingskünstler', 'Favorite albums': 'Lieblingsalben', 'Favorite radio stations': 'Lieblingssender',
+    'tap to play': 'antippen zum Abspielen', 'Favorites': 'Favoriten', 'Recently played': 'Zuletzt gespielt', 'Most played': 'Am häufigsten gespielt', 'Loading…': 'Lade …',
+    'No favorites here yet. Tap the heart on Now Playing to add one.': 'Noch keine Favoriten. Tippe unter „Läuft gerade“ auf das Herz, um einen hinzuzufügen.',
+    'Nothing here yet.': 'Hier ist noch nichts.', 'Load more': 'Mehr laden',
+    'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
+    'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
+    // discover
+    'Shuffle {0}': '{0} zufällig abspielen', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
+    'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
+    'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
+    'Shuffling {0}…': '{0} wird gemischt …', 'No songs found in {0}': 'Keine Songs in {0} gefunden', 'Playing {0} {1} songs': '{0} Songs aus {1} werden gespielt',
+    // search
+    'Everything': 'Alles', 'Songs': 'Songs', 'Search your music': 'Musik durchsuchen', 'Artist, album, song or station': 'Künstler, Album, Song oder Sender',
+    'Searching…': 'Suche …', 'Recent searches': 'Letzte Suchen', 'Remove {0}': '{0} entfernen',
+    'Results show as big tiles. One tap plays on the current speaker; songs also have Play next and + to add them to the end of the queue.': 'Ergebnisse erscheinen als große Kacheln. Ein Tipp spielt sie auf dem aktuellen Lautsprecher; Songs lassen sich außerdem mit „Als Nächstes“ einreihen oder mit + ans Ende der Warteschlange setzen.',
+    'Play next': 'Als Nächstes spielen', 'Add to queue': 'Zur Warteschlange hinzufügen', 'In your library · did you mean': 'In deiner Bibliothek · meintest du',
+    'Nothing matches “{0}”.': 'Nichts gefunden für „{0}“.', 'Search didn’t work: {0}': 'Suche fehlgeschlagen: {0}',
+    // speakers
+    'Playing on': 'Läuft auf', '{0} speakers': '{0} Lautsprecher', 'Save as one-tap group': 'Als Gruppe speichern', 'Ungroup all': 'Alle trennen',
+    'One-tap groups:': 'Gespeicherte Gruppen:',
+    'Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.': 'Tipp: Gruppiere Lautsprecher und tippe dann auf „Als Gruppe speichern“, um eine Taste dafür anzulegen. Lange drücken löscht eine gespeicherte Gruppe.',
+    'Select a speaker to control it · Add to group it with {0}': 'Lautsprecher auswählen, um ihn zu steuern · „Hinzufügen“ gruppiert ihn mit {0}',
+    'the current speaker': 'dem aktuellen Lautsprecher', 'Playing': 'Spielt', 'Paused': 'Pausiert', 'Asleep · wakes when you play': 'Schläft · wacht beim Abspielen auf',
+    'Idle': 'Bereit', 'Controlling': 'Wird gesteuert', 'In this group': 'In dieser Gruppe', 'Grouped with {0}': 'Gruppiert mit {0}', 'Main': 'Haupt',
+    'Remove': 'Entfernen', 'Add': 'Hinzufügen', 'Can’t group': 'Nicht gruppierbar', 'Move music here': 'Musik hierher holen',
+    'Turn {0} off': '{0} ausschalten', 'Turn {0} on': '{0} einschalten', 'On · tap to switch off': 'An · antippen zum Ausschalten', 'Off · tap to switch on': 'Aus · antippen zum Einschalten',
+    'Select': 'Auswählen', 'Stopped': 'Gestoppt', 'Stopping all music': 'Alle Musik wird gestoppt', 'Ungrouped': 'Gruppe aufgelöst', 'Moving music to {0}': 'Musik wechselt zu {0}',
+    'That group is set in the card config': 'Diese Gruppe ist in der Kartenkonfiguration festgelegt',
+    'Delete the one-tap group “{0}”?': 'Gespeicherte Gruppe „{0}“ löschen?', 'Name this group (e.g. "Downstairs")': 'Name der Gruppe (z. B. „Erdgeschoss“)',
+    // instant mix
+    'Play a song first': 'Spiel zuerst einen Song', 'Instant mix needs the Music Assistant Queue Actions integration': 'Der Sofort-Mix braucht die Integration Music Assistant Queue Actions',
+    'Building an instant mix from {0}…': 'Erstelle einen Sofort-Mix aus {0} …', 'Couldn’t find this song in Music Assistant, so no mix': 'Song in Music Assistant nicht gefunden, daher kein Mix',
+    'No similar songs found for this song': 'Keine ähnlichen Songs gefunden', 'Instant mix: {0} songs from your library': 'Sofort-Mix: {0} Songs aus deiner Bibliothek',
+    'Instant mix: {0} songs from {1}': 'Sofort-Mix: {0} Songs von {1}', 'Instant mix failed: {0}': 'Sofort-Mix fehlgeschlagen: {0}',
+    // equalizer
+    'Sound settings need the Music Assistant Queue Actions integration': 'Die Klangeinstellungen brauchen die Integration Music Assistant Queue Actions',
+    'Couldn’t find this speaker in Music Assistant': 'Lautsprecher in Music Assistant nicht gefunden', 'Couldn’t read the sound settings: {0}': 'Klangeinstellungen konnten nicht gelesen werden: {0}',
+    'Flat': 'Neutral', 'Bass boost': 'Mehr Bass', 'Vocals': 'Stimme', 'Bright': 'Hell', 'Equalizer on': 'Equalizer an', 'Equalizer off': 'Equalizer aus',
+    'Music Assistant can’t change the sound of this kind of group. Pick one of its speakers instead.': 'Music Assistant kann den Klang dieser Art von Gruppe nicht ändern. Wähle stattdessen einen ihrer Lautsprecher.',
+    'Bass': 'Bass', 'Mid': 'Mitten', 'Treble': 'Höhen', 'Applies to every speaker in this group.': 'Gilt für jeden Lautsprecher dieser Gruppe.',
+    'Saved in Music Assistant, so every screen uses it. Music may restart for a second after a change.': 'Wird in Music Assistant gespeichert und gilt so auf jedem Bildschirm. Nach einer Änderung setzt die Musik eventuell kurz aus.',
+    'Other sound settings set up in Music Assistant ({0}) are kept.': 'Andere Klangeinstellungen aus Music Assistant ({0}) bleiben erhalten.',
+    'Reset': 'Zurücksetzen', 'Done': 'Fertig', 'Couldn’t save the sound on every speaker: {0}': 'Klang konnte nicht auf jedem Lautsprecher gespeichert werden: {0}',
+    'Couldn’t save the sound: {0}': 'Klang konnte nicht gespeichert werden: {0}',
+    // dialogs and favorites
+    'Cancel': 'Abbrechen', 'OK': 'OK', 'Added to favorites': 'Zu Favoriten hinzugefügt', 'Removed from favorites': 'Aus Favoriten entfernt',
+    'Couldn’t change the favorite: {0}': 'Favorit konnte nicht geändert werden: {0}',
+    // play problems
+    'this song': 'diesen Song', 'this album': 'dieses Album', 'this playlist': 'diese Playlist', 'this artist': 'diesen Künstler', 'this station': 'diesen Sender',
+    'this podcast': 'diesen Podcast', 'this episode': 'diese Folge', 'this audiobook': 'dieses Hörbuch', 'this item': 'diesen Titel',
+    'Music Assistant couldn’t find this station. Its source may have changed it: search for it again and add it to your library (a favorite station stays a favorite).': 'Music Assistant findet diesen Sender nicht. Vielleicht hat die Quelle ihn geändert: Such ihn erneut und füge ihn deiner Bibliothek hinzu (ein Lieblingssender bleibt Favorit).',
+    'Music Assistant couldn’t find {0}. It may have been removed from its service.': 'Music Assistant findet {0} nicht. Eventuell wurde der Eintrag beim Dienst entfernt.',
+    'The music service for {0} isn’t available in Music Assistant right now.': 'Der Musikdienst für {0} ist in Music Assistant gerade nicht verfügbar.',
+    'The speaker didn’t switch on, so Music Assistant couldn’t play {0}. Check the speaker’s power control in Music Assistant (Settings → Players → the speaker), and that the device it uses is available in Home Assistant.': 'Der Lautsprecher hat sich nicht eingeschaltet, deshalb konnte Music Assistant {0} nicht abspielen. Prüfe die Einschaltsteuerung des Lautsprechers in Music Assistant (Einstellungen → Player → der Lautsprecher) und ob das verwendete Gerät in Home Assistant verfügbar ist.',
+    'Music Assistant couldn’t play {0}.': 'Music Assistant konnte {0} nicht abspielen.', 'Couldn’t play that': 'Abspielen fehlgeschlagen', 'Music Assistant said: {0}': 'Music Assistant meldet: {0}',
+    '{0} plays next': '{0} kommt als Nächstes', 'Added {0} to the queue': '{0} zur Warteschlange hinzugefügt', 'Playing {0}': 'Spiele {0}',
+    // podcasts
+    'Couldn’t load audiobooks': 'Hörbücher konnten nicht geladen werden', 'Couldn’t load podcasts': 'Podcasts konnten nicht geladen werden',
+    'Loading episodes…': 'Lade Folgen …', 'Couldn’t load the episodes: {0}': 'Folgen konnten nicht geladen werden: {0}', 'No episodes yet.': 'Noch keine Folgen.',
+    'Played': 'Gehört', '{0} left': 'noch {0}', 'Show more episodes ({0} more)': 'Mehr Folgen zeigen ({0} weitere)', 'Play the latest episode': 'Neueste Folge abspielen',
+    'Episodes · newest first · tap to play': 'Folgen · neueste zuerst · antippen zum Abspielen', 'Audiobooks': 'Hörbücher',
+    'Audiobooks · tap to play or pick up where you stopped': 'Hörbücher · antippen zum Abspielen oder Weiterhören', 'Your podcasts · tap a show for its episodes': 'Deine Podcasts · Sendung antippen für die Folgen',
+    'No audiobooks in Music Assistant yet.': 'Noch keine Hörbücher in Music Assistant.', 'No podcasts yet. Add shows in Music Assistant, or find them with Search.': 'Noch keine Podcasts. Füge Sendungen in Music Assistant hinzu oder finde sie über die Suche.',
+    'Finding the transcript…': 'Suche Transkript …', 'Couldn’t load the transcript': 'Transkript konnte nicht geladen werden', 'No transcript for this episode': 'Kein Transkript für diese Folge',
+    // sleep timer
+    'The sleep timer needs the Music Assistant Queue Actions integration': 'Der Sleep-Timer braucht die Integration Music Assistant Queue Actions', '{0} min': '{0} min',
+    'Music stops in {0} min. Pick a new time to change it.': 'Musik stoppt in {0} min. Wähle eine neue Zeit, um das zu ändern.',
+    'Music stops by itself after the time you pick, even with no screen open.': 'Die Musik stoppt nach der gewählten Zeit von selbst, auch wenn kein Bildschirm offen ist.',
+    'Sleep timer off': 'Sleep-Timer aus', 'Music stops in {0} min': 'Musik stoppt in {0} min',
+    // save playlist
+    'Saving needs the Music Assistant Queue Actions integration': 'Speichern braucht die Integration Music Assistant Queue Actions',
+    'Include the song that already played?': 'Den bereits gespielten Song mitnehmen?', 'Include the {0} songs that already played?': 'Die {0} bereits gespielten Songs mitnehmen?',
+    'No, start with this song': 'Nein, mit diesem Song beginnen', 'Yes, include them': 'Ja, mitnehmen', 'Nothing in the queue to save': 'Nichts in der Warteschlange zum Speichern',
+    'Mix': 'Mix', 'Name this playlist': 'Name der Playlist', 'Saving “{0}”…': 'Speichere „{0}“ …', 'Music Assistant didn’t return the new playlist': 'Music Assistant hat die neue Playlist nicht zurückgegeben',
+    'Saved “{0}”': '„{0}“ gespeichert', 'Couldn’t save the playlist: {0}': 'Playlist konnte nicht gespeichert werden: {0}',
+    // editor sections
+    'Layout and buttons': 'Layout und Tasten', 'Menu buttons': 'Menütasten', 'Lyrics and transcripts': 'Songtexte und Transkripte', 'Playback features': 'Wiedergabe-Funktionen',
+    'This device as a speaker (experimental)': 'Dieses Gerät als Lautsprecher (experimentell)', 'Advanced': 'Erweitert',
+    'Wake speakers before playing (script per speaker)': 'Lautsprecher vor dem Abspielen wecken (Skript pro Lautsprecher)',
+    'Volume control (receiver or number helper per speaker)': 'Lautstärkeregelung (Receiver oder Zahlen-Helfer pro Lautsprecher)',
+    'Mute button (script per speaker)': 'Stummtaste (Skript pro Lautsprecher)', 'Mute icon (on/off helper per speaker)': 'Stumm-Symbol (Ein/Aus-Helfer pro Lautsprecher)',
+    'Automatic (Home Assistant language)': 'Automatisch (Sprache von Home Assistant)',
+    'Loading editor… If this stays, use “Show code editor”.': 'Lade Editor … Falls das so bleibt, nutze „Code-Editor anzeigen“.',
+    'Kept as they are:': 'Bleiben unverändert:', 'and': 'und', 'Edit those with “Show code editor”.': 'Bearbeite sie mit „Code-Editor anzeigen“.',
+    '{0} top button (chips)': '{0} obere Taste (chips)', '{0} top buttons (chips)': '{0} obere Tasten (chips)',
+    '{0} one-tap group (presets)': '{0} gespeicherte Gruppe (presets)', '{0} one-tap groups (presets)': '{0} gespeicherte Gruppen (presets)',
+    'Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.': 'Obere Tasten (<b>chips</b>) und gespeicherte Gruppen (<b>presets</b>) lassen sich über „Code-Editor anzeigen“ hinzufügen. Gruppen kannst du auch direkt in der Karte speichern.',
+    // editor labels
+    'Default speaker': 'Standard-Lautsprecher', 'Only show these speakers': 'Nur diese Lautsprecher zeigen', 'Hide these speakers': 'Diese Lautsprecher ausblenden',
+    'Pin to the top of the speaker list': 'Oben in der Lautsprecherliste anheften', 'Never group these speakers': 'Diese Lautsprecher nie gruppieren',
+    'Compact layout (small tablets)': 'Kompaktes Layout (kleine Tablets)', 'Minimum card height': 'Mindesthöhe der Karte', 'Background art blur': 'Unschärfe des Cover-Hintergrunds',
+    'Find sharper art below this width': 'Schärferes Cover suchen unter dieser Breite', 'Display only (TV / wall screen, no buttons)': 'Nur Anzeige (TV / Wandbildschirm, keine Tasten)',
+    'Home button goes to (dashboard path)': 'Start-Taste führt zu (Dashboard-Pfad)', 'Show the Stop all music button': 'Taste „Alle Musik stoppen“ zeigen',
+    'Show “Playing on …” above the song title': '„Läuft auf …“ über dem Songtitel zeigen', 'Stop all music script': 'Skript für „Alle Musik stoppen“',
+    'Podcasts (and audiobooks)': 'Podcasts (und Hörbücher)', 'Show the favorite heart and Favorites filter': 'Favoriten-Herz und Favoritenfilter zeigen',
+    'Show power buttons on the Speakers screen': 'Ein/Aus-Tasten unter „Lautsprecher“ zeigen', 'Show the Transcript button for podcast episodes': 'Transkript-Taste bei Podcastfolgen zeigen',
+    'Allow full screen': 'Vollbild erlauben', 'Go full screen after no touches for': 'Vollbild nach so langer Zeit ohne Berührung',
+    'After leaving full screen, wait before going back': 'Nach Verlassen des Vollbilds so lange warten', 'Show the Lyrics button': 'Songtext-Taste zeigen',
+    'Share lyrics on/off across screens with this switch': 'Songtext an/aus über diesen Schalter auf allen Bildschirmen teilen', 'Lyrics timing adjustment': 'Songtext-Zeitversatz',
+    'Show Save (queue as a playlist)': '„Speichern“ zeigen (Warteschlange als Playlist)', 'Show the Sound (equalizer) button': 'Klang-Taste (Equalizer) zeigen',
+    'Show the sleep timer button': 'Sleep-Timer-Taste zeigen', 'Show Smart fades and Autoplay in Up next': 'Überblenden und Autoplay in „Als Nächstes“ zeigen',
+    'Switch to the speaker that starts playing': 'Zum Lautsprecher wechseln, der zu spielen beginnt', 'Volume button step': 'Schrittweite der Lautstärketasten',
+    'Show the Instant mix button': 'Sofort-Mix-Taste zeigen', 'Instant Mix source': 'Quelle für den Sofort-Mix', 'Instant Mix length (songs)': 'Länge des Sofort-Mix (Songs)',
+    'Offer “This device” as a speaker (experimental)': '„Dieses Gerät“ als Lautsprecher anbieten (experimentell)', 'Music Assistant address for “This device”': 'Music-Assistant-Adresse für „Dieses Gerät“',
+    'Location of ma-easy-player-sendspin.js': 'Speicherort von ma-easy-player-sendspin.js', 'Music Assistant web address': 'Web-Adresse von Music Assistant',
+    'Music Assistant config entry ID': 'Konfigurationseintrag-ID von Music Assistant', 'Language': 'Sprache', 'Discover page rows': 'Zeilen auf der Entdecken-Seite',
+    'Genres shown on Discover': 'Angezeigte Genres unter „Entdecken“', 'Hide genres with fewer songs than': 'Genres mit weniger Songs ausblenden als', 'Genre shuffle length (songs)': 'Länge der Genre-Zufallswiedergabe (Songs)',
+    // editor help
+    'The speaker the card starts on.': 'Der Lautsprecher, mit dem die Karte startet.',
+    'Shows by itself once Music Assistant has podcasts or audiobooks.': 'Erscheint von selbst, sobald Music Assistant Podcasts oder Hörbücher hat.',
+    'A heart on Now Playing marks the song or station as a Music Assistant favorite; library pages get a Favorites filter. Needs Music Assistant Queue Actions.': 'Ein Herz unter „Läuft gerade“ markiert Song oder Sender als Favorit in Music Assistant; die Bibliotheksseiten bekommen einen Favoritenfilter. Braucht Music Assistant Queue Actions.',
+    'Only for speakers with a power control set in Music Assistant (Settings → Players → the speaker), such as a receiver or TV.': 'Nur für Lautsprecher mit Einschaltsteuerung in Music Assistant (Einstellungen → Player → der Lautsprecher), etwa ein Receiver oder TV.',
+    'Appears in place of Lyrics for episodes that publish a transcript, and follows along like lyrics.': 'Erscheint statt „Songtext“ bei Folgen mit Transkript und läuft mit wie ein Songtext.',
+    'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.': 'Bass, Mitten und Höhen aus Music Assistant, links neben dem Lautstärkesymbol. Braucht Music Assistant Queue Actions.',
+    'A moon button left of the volume: music stops by itself after 15–90 minutes, using Music Assistant’s own timer. Needs Music Assistant Queue Actions.': 'Eine Mond-Taste links neben der Lautstärke: Die Musik stoppt nach 15–90 Minuten von selbst, mit dem Timer von Music Assistant. Braucht Music Assistant Queue Actions.',
+    'Switches at the top of Up next for Music Assistant’s Smart fades (crossfade) and Autoplay. Needs Music Assistant Queue Actions.': 'Schalter oben in „Als Nächstes“ für Überblenden (Smart Fades) und Autoplay von Music Assistant. Braucht Music Assistant Queue Actions.',
+    'Leave empty to show every Music Assistant speaker.': 'Leer lassen, um alle Music-Assistant-Lautsprecher zu zeigen.',
+    'They can be played to directly but never get an Add button.': 'Sie lassen sich direkt bespielen, bekommen aber nie eine Hinzufügen-Taste.',
+    'Default is 640. Lower it for small screens.': 'Standard ist 640. Für kleine Bildschirme verringern.',
+    'Turn off any menu button you don’t use. Now Playing always shows.': 'Schalte Menütasten aus, die du nicht brauchst. „Läuft gerade“ ist immer da.',
+    'Optional. Leave empty and Stop all music stops every playing speaker.': 'Optional. Leer lassen, dann stoppt „Alle Musik stoppen“ jeden spielenden Lautsprecher.',
+    'Tried first for the mix. Plex works best. Songs it doesn’t have use the service they’re playing from (Tidal, Spotify, …).': 'Wird für den Mix zuerst versucht. Plex funktioniert am besten. Songs, die es dort nicht gibt, nutzen den Dienst, von dem sie gerade laufen (Tidal, Spotify, …).',
+    'How soft the album-art background is. 0 shows the art sharp; the default is 70.': 'Wie weich der Cover-Hintergrund ist. 0 zeigt das Cover scharf; Standard ist 70.',
+    'Art narrower than this (like SiriusXM thumbnails) is swapped for a sharper copy from iTunes or MusicBrainz when the artist matches. 0 turns it off; the default is 400.': 'Schmalere Cover (etwa SiriusXM-Vorschaubilder) werden durch eine schärfere Version von iTunes oder MusicBrainz ersetzt, wenn der Künstler passt. 0 schaltet das aus; Standard ist 400.',
+    'Example: /fire-tablet/home. Leave empty for no Home button.': 'Beispiel: /fire-tablet/home. Leer lassen für keine Start-Taste.',
+    'Only on Now Playing while music is playing. 0 turns automatic full screen off.': 'Nur unter „Läuft gerade“, während Musik läuft. 0 schaltet das automatische Vollbild aus.',
+    'An input_boolean. Leave empty and each screen remembers its own choice.': 'Ein input_boolean. Leer lassen, dann merkt sich jeder Bildschirm seine eigene Wahl.',
+    'Negative numbers show lyrics later. Use it if one screen runs ahead.': 'Negative Werte zeigen den Songtext später. Nützlich, wenn ein Bildschirm vorausläuft.',
+    'Adds a “This phone / This browser” row to the Speakers screen. Turning it on makes the screen showing the card a Music Assistant speaker. On phones, use Chrome: the Home Assistant app stops the music when the screen locks.': 'Fügt unter „Lautsprecher“ eine Zeile „Dieses Handy / Dieser Browser“ hinzu. Eingeschaltet wird der Bildschirm mit der Karte zum Music-Assistant-Lautsprecher. Auf Handys Chrome nutzen: Die Home-Assistant-App stoppt die Musik, wenn der Bildschirm sperrt.',
+    'Optional. Leave empty and each device asks for a token once and keeps it to itself. A token here is visible to anyone who can edit this dashboard.': 'Optional. Leer lassen, dann fragt jedes Gerät einmal nach einem Token und behält ihn für sich. Ein Token hier ist für alle sichtbar, die dieses Dashboard bearbeiten können.',
+    'Leave empty to use the Music Assistant web address. Needs to be https if the dashboard is opened through https.': 'Leer lassen, um die Web-Adresse von Music Assistant zu nutzen. Muss https sein, wenn das Dashboard über https geöffnet wird.',
+    'Leave empty: it’s found next to the card file, or downloaded from GitHub.': 'Leer lassen: Die Datei wird neben der Kartendatei gefunden oder von GitHub geladen.',
+    'Leave empty to use this address on port 8095.': 'Leer lassen, um diese Adresse mit Port 8095 zu nutzen.',
+    'Search results per type': 'Suchergebnisse pro Art', 'How many songs, artists, albums, … Search shows of each kind. The default is 12.': 'Wie viele Songs, Künstler, Alben, … die Suche jeweils zeigt. Standard ist 12.',
+    'Leave empty to find it automatically.': 'Leer lassen, dann wird sie automatisch gefunden.',
+    'Leave empty to follow the language set in your Home Assistant profile.': 'Leer lassen, um der Sprache aus deinem Home-Assistant-Profil zu folgen.',
+  },
+};
+
 if (!customElements.get('ma-easy-player-card-editor')) customElements.define('ma-easy-player-card-editor', MAEasyPlayerCardEditor);
 
 if (!customElements.get('ma-easy-player-card')) customElements.define('ma-easy-player-card', MAEasyPlayerCard);
