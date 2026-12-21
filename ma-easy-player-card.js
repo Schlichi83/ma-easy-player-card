@@ -820,7 +820,15 @@ class MAEasyPlayerCard extends HTMLElement {
     const msg = { type: 'call_service', domain, service, service_data: data || {} };
     if (target) msg.target = target;
     if (returnResponse) msg.return_response = true;
-    const r = await this._hass.callWS(msg);
+    let r;
+    try { r = await this._hass.callWS(msg); } catch (e) {
+      /* Integrations change their mind about responses between versions (mass_queue's clear_queue_from_here now
+         requires one): ask again the other way round instead of failing. */
+      const t = String((e && e.message) || e);
+      if (!returnResponse && /requires responses|return_response=True/i.test(t)) { msg.return_response = true; r = await this._hass.callWS(msg); return r; }
+      if (returnResponse && /does not support responses/i.test(t)) { delete msg.return_response; r = await this._hass.callWS(msg); return r && r.response; }
+      throw e;
+    }
     return returnResponse ? r.response : r;
   }
   /* before_play_scripts: { player: script } runs (and waits for) a script before starting music on that player,
