@@ -988,7 +988,7 @@ class MAEasyPlayerCard extends HTMLElement {
       b.classList.remove('drag');
       this._seekDragEnd = Date.now();
       if (ev.type === 'pointercancel') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
-      this._svc('media_player', 'media_seek', { seek_position: Math.round(v * d) }, { entity_id: P }).catch(() => {}).finally(() => {
+      this._seek(P, v * d).catch(() => {}).finally(() => {
         /* keep the bar where it was let go until the speaker reports the new position */
         setTimeout(() => { this._seekDrag = false; if (fill) fill.style.transition = ''; this._sig = null; this._onHass(); }, 1200);
       });
@@ -1725,6 +1725,14 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Music Assistant API call through mass_queue.send_command. mass_queue 1.0.0 returns { result } (older: { response })
      and fails with "expected a dictionary, but got NoneType" when MA answers nothing (sleep timer off, set commands);
      the command still ran, so that counts as an empty answer. */
+  /* Seek the way Music Assistant's own app does (player_queues/seek on the speaker's queue): Home Assistant's
+     media_seek goes through MA's player command, which some speakers (e.g. a FutureProof Satellite1) ignore. */
+  async _seek(P, pos) {
+    const s = this._st(P), q = s && s.attributes.active_queue;
+    pos = Math.max(0, Math.round(pos));
+    if (q && this._mqEntry) { try { await this._ma('player_queues/seek', { queue_id: q, position: pos }); return; } catch (e) { /* fall back to Home Assistant */ } }
+    return this._svc('media_player', 'media_seek', { seek_position: pos }, { entity_id: P });
+  }
   async _ma(command, data) {
     let r;
     try { r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command, data }, null, true); }
@@ -2396,7 +2404,7 @@ class MAEasyPlayerCard extends HTMLElement {
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'seek': if (Date.now() - (this._seekDragEnd || 0) < 350) break; /* the drag already seeked */
-        if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
+        if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._seek(P, d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)))); } } break;
       case 'stopall': { this._lastMeta = null;
         const sc = this._config.stop_all_script;
         const p = sc && H.states[sc] ? this._svc('script', 'turn_on', {}, { entity_id: sc })
@@ -2416,7 +2424,7 @@ class MAEasyPlayerCard extends HTMLElement {
         else { this._lyricsOn = !this._lyricsOn; lsSet('maep.lyrics', this._lyricsOn); this._renderView(); }
         break;
       }
-      case 'lseek': if (P) this._do(this._svc('media_player', 'media_seek', { seek_position: Math.max(0, Math.round((+b.dataset.t - (Number(this._config.lyrics_offset) || 0)) * 10) / 10) }, tgt)); break;
+      case 'lseek': if (P) this._do(this._seek(P, +b.dataset.t - (Number(this._config.lyrics_offset) || 0))); break;
       case 'saveq': this._saveQueue(); break;
       case 'fs': this._setFs(true); break;
       case 'fsexit': this._setFs(false); break;
@@ -2463,7 +2471,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'fav': this._favToggle(); break;
       case 'libfav': { const v = this._view; this._libFav[v] = !this._libFav[v]; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
       case 'power': this._powerSet(b.dataset.e); break;
-      case 'skip': if (P) { const ss = this._st(P), d = +ss.attributes.media_duration || 0; let to = this._posNow(ss) + (+b.dataset.d); to = Math.max(0, d ? Math.min(d - 1, to) : to); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(to) }, tgt)); } break;
+      case 'skip': if (P) { const ss = this._st(P), d = +ss.attributes.media_duration || 0; let to = this._posNow(ss) + (+b.dataset.d); to = Math.max(0, d ? Math.min(d - 1, to) : to); this._do(this._seek(P, to)); } break;
       case 'transcript': this._trOn = !this._trOn; lsSet('maep.transcript', this._trOn); this._renderView(); break;
       case 'podtab': this._pod.tab = b.dataset.s; this._renderPods(); break;
       case 'podopen': this._openShow(b.dataset.id, b.dataset.p || 'library', b.dataset.n); break;
