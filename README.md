@@ -339,6 +339,7 @@ include:
 | `station_badge` | boolean | `true` | Radio: shows the station logo as a small badge on the song's cover. |
 | `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
+| `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
