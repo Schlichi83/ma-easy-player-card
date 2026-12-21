@@ -3186,7 +3186,7 @@ img.broken{display:none}
 .tplay{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;background:rgba(10,12,22,.6);color:#fff;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 .tplay svg{width:20px;height:20px}
 .tile:hover .tplay{opacity:1}
-.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.82);color:#fff;border:2px solid rgba(255,255,255,.8);box-shadow:0 4px 14px rgba(0,0,0,.55)}
+.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.78);color:#fff;border:1px solid rgba(255,255,255,.13);box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .tile[data-t="album"] .tplay svg,.tile[data-t="playlist"] .tplay svg,.tile[data-t="artist"] .tplay svg{width:22px;height:22px;margin-left:2px}
 .tile[data-t="artist"] .img.round .tplay{right:12%;bottom:12%}
 .tname{font-size:15px;font-weight:600;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
