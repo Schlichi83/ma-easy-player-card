@@ -1229,7 +1229,7 @@ class MAEasyPlayerCard extends HTMLElement {
     /* Radio: the station's logo as a small badge on the song's cover (not when the cover already is the logo). */
     const shown = String(a.entity_picture || '') + ' ' + String(pic || '');
     const stImg = live && pic && it.img && m.artist && !(location.protocol === 'https:' && /^http:/i.test(it.img))
-      && !(it.imgId && shown.includes(it.imgId)) && !shown.includes(it.img) && !shown.includes(encodeURIComponent(it.img)) ? it.img : '';
+      && !this._sameArt(shown, it) ? it.img : '';
     const badge = stImg && this._config.station_badge !== false ? `<span class="stbadge"><img src="${esc(stImg)}" alt="" onerror="this.parentNode.remove()"></span>` : '';
     const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
     const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
@@ -1318,6 +1318,16 @@ class MAEasyPlayerCard extends HTMLElement {
   /* ---------------- discover ---------------- */
   /* Artwork from Music Assistant comes through its image proxy (ma_url, default this host on port 8095). */
   _maUrl() { return (this._config.ma_url || (location.protocol + '//' + location.hostname + ':8095')).replace(/\/$/, ''); }
+  /* Whether the player's picture is the station's own logo: same imageproxy id, same address (query and size
+     variants ignored), or the same TuneIn station folder. */
+  _sameArt(shown, it) {
+    const sh = decodeURIComponent(String(shown || '')).toLowerCase(), img = String(it.img || '').toLowerCase();
+    if (it.imgId && sh.includes(String(it.imgId).toLowerCase())) return true;
+    const base = img.split('?')[0];
+    if (base && sh.includes(base)) return true;
+    const dir = /^(https?:\/\/[^?]+\/)[^/?]+(\?|$)/.exec(img);
+    return !!(dir && /\/images\/$/.test(dir[1]) && sh.includes(dir[1]));
+  }
   /* Music Assistant's imageproxy id of an item's picture, to tell whether the player shows that same picture. */
   _imgIdOf(it) {
     const im = it && (it.image || (it.metadata && it.metadata.images && (it.metadata.images.find((x) => x.type === 'thumb') || it.metadata.images[0])));
