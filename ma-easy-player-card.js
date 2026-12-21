@@ -962,13 +962,21 @@ class MAEasyPlayerCard extends HTMLElement {
     const setV = (x) => rows.length ? this._groupVolSet(rows, x) : this._volSet(ent, x);
     const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
     const x0 = e.clientX;
-    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null;
+    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null, bub = null;
     const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); Promise.resolve(setV(v)).catch(() => {}); };
     const move = (ev) => {
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
-      if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
+      if (!moved) {
+        moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none';
+        /* Rows with their own number show the level there; the others get a small bubble above the bar. */
+        if (!(b.closest('.volrow') && b.closest('.volrow').querySelector('.gpct'))) { bub = document.createElement('span'); bub.className = 'vbub'; (b.parentNode || b).appendChild(bub); }
+      }
       v = at(ev);
-      if (fill) fill.style.width = Math.round(v * 100) + '%';
+      const pct = Math.round(v * 100);
+      if (fill) fill.style.width = pct + '%';
+      /* Show the level under the finger while dragging (and in the speaker's number, if it has one). */
+      if (bub) { bub.textContent = pct; bub.style.left = pct + '%'; }
+      const num = b.closest('.volrow') && b.closest('.volrow').querySelector('.gpct'); if (num) num.textContent = pct;
       const wait = 150 - (Date.now() - sentAt);
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
@@ -977,6 +985,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
       if (fill) fill.style.transition = '';
+      if (bub) bub.remove();
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
@@ -1020,6 +1029,12 @@ class MAEasyPlayerCard extends HTMLElement {
       rows.push({ member: m, entity: ent, label: this._name(m), level, vol: Math.round(level * 100), muted: this._muted(m) });
     }
     return rows.length > 1 ? rows : [];
+  }
+  /* − / + land on whole steps (48 → 50 or 45 with a step of 5), so speakers can be lined up with each other. */
+  _volStep(cur, d) {
+    const k = Math.max(1, Number(this._config.volume_step) || 5), p = Math.round(cur * 100);
+    const n = d > 0 ? (Math.floor(p / k) + 1) * k : (Math.ceil(p / k) - 1) * k;
+    return Math.min(100, Math.max(0, n)) / 100;
   }
   _groupKey(rows) { return this._player + '|' + rows.map((x) => x.member).sort().join(','); }
   _groupLevel(rows) { return rows.reduce((t, x) => t + x.level, 0) / rows.length; }
@@ -2466,10 +2481,10 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
       case 'gvols': { const k = this._groupKey(this._groupRows()); this._gvKey = this._gvKey === k ? null : k; this._renderView(); this._$('.groupico')?.focus({ preventScroll: true }); break; }
-      case 'vol': if (!b.dataset.ve && P) { const g = this._groupRows(); if (g.length) { this._do(this._groupVolSet(g, this._groupLevel(g) + (+b.dataset.d) * (this._config.volume_step / 100))); break; } }
+      case 'vol': if (!b.dataset.ve && P) { const g = this._groupRows(); if (g.length) { this._do(this._groupVolSet(g, this._volStep(this._groupLevel(g), +b.dataset.d))); break; } }
         if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
-        if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
+        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, this._volStep(v, +b.dataset.d))); break; }
+        if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = this._volStep(v, +b.dataset.d); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'volset': if (Date.now() - (this._volDragEnd || 0) < 350) break; /* the drag already set it */
         if (!b.dataset.ve && P) { const g = this._groupRows(); if (g.length) { const r = b.getBoundingClientRect(); this._do(this._groupVolSet(g, (e.clientX - r.left) / r.width)); break; } }
         if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
@@ -2688,6 +2703,8 @@ img.broken{display:none}
 .vlbl{flex:none;min-width:30px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(226,232,255,.7);line-height:1.1}
 .vol2{margin-top:-6px}
 .groupico.lit{color:var(--g)}
+.volcol{position:relative}
+.vbub{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);min-width:40px;padding:4px 8px;border-radius:10px;background:rgba(10,12,22,.92);border:1px solid rgba(139,233,255,.45);color:#fff;font-size:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none;z-index:3}
 .gvols{display:flex;flex-direction:column;gap:12px;max-height:clamp(120px,26vh,260px);overflow-y:auto;padding:4px 0 2px;margin-right:var(--endpad,0px)}
 .gvols .vol2{margin-top:0;gap:10px}
 .gvol .vlbl{flex:0 1 26%;min-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
