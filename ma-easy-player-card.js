@@ -1621,6 +1621,22 @@ class MAEasyPlayerCard extends HTMLElement {
     }
   }
 
+  /* Clear Up next one song at a time, last first. mass_queue's clear_queue_from_here stops at the first song
+     Music Assistant won't remove (the one already lined up next) and leaves the rest; this skips that one. */
+  async _clearQueue() {
+    const ent = this._queueEnt || this._player;
+    for (let round = 0; round < 10; round++) {
+      const ids = this._queue.map((x) => x.queue_item_id).filter(Boolean).reverse();
+      let removed = 0;
+      for (const id of ids) {
+        try { await this._svc('mass_queue', 'remove_queue_item', { entity: ent, queue_item_id: id }); removed++; } catch (e) { /* lined up next or gone: leave it */ }
+      }
+      await this._loadQueue();
+      if (!removed || this._queue.length <= 1) break;
+    }
+    this._renderTray();
+  }
+
   async _loadQueue() {
     if (!this._mqEntry || !this._player) { this._queue = []; this._renderTray(); return; }
     const s = this._st(this._player);
@@ -2441,7 +2457,7 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
-      case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: this._queueEnt || P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), T_('Queue cleared')); break;
+      case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), T_('Queue cleared')); break;
       case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
