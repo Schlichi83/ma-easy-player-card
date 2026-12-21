@@ -1235,7 +1235,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
     const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
       : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
-      : `<div class="art${badge ? ' badged' : ''}" style="background:${active ? gradFor(m.title || 'x') : 'linear-gradient(135deg, var(--g) 0%, var(--gd) 100%)'}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
+      : `<div class="art${badge ? ' badged' : ''}" style="background:${active ? gradFor(m.title || 'x') : 'linear-gradient(135deg, var(--g) 0%, var(--gx) 100%)'}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
     const dim = live ? ' dim" disabled aria-disabled="true' : '';
     return `<section class="np">
       <div class="wash"></div>
@@ -2502,12 +2502,12 @@ class MAEasyPlayerCard extends HTMLElement {
 
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
-:host{display:block;height:100%;--g:#4ADE80;--gl:#BBF7D0;--gl2:#86EFAC;--gd:#15803D;--gink:#06120A;--grgb:74,222,128;--c:#8BE9FF;--crgb:139,233,255;--r:#F87171;--tx:#F3F5FF;--mut:rgba(226,232,255,.68);--glass:linear-gradient(150deg,rgba(255,255,255,.11),rgba(255,255,255,.035) 42%,rgba(255,255,255,.065));--bd:1px solid rgba(255,255,255,.13)}
-:host([data-maep-theme=pink]){--g:#FF4D6D;--gl:#FFC2CE;--gl2:#FF9EB5;--gd:#C9184A;--gink:#2A0610;--grgb:255,77,109;--c:#FF9EB5;--crgb:255,158,181}
-:host([data-maep-theme=blue]){--g:#60A5FA;--gl:#DBEAFE;--gl2:#93C5FD;--gd:#1D4ED8;--gink:#06101F;--grgb:96,165,250;--c:#A5F3FC;--crgb:165,243,252}
-:host([data-maep-theme=purple]){--g:#A78BFA;--gl:#EDE9FE;--gl2:#C4B5FD;--gd:#6D28D9;--gink:#12081F;--grgb:167,139,250;--c:#F0ABFC;--crgb:240,171,252}
-:host([data-maep-theme=orange]){--g:#FB923C;--gl:#FFEDD5;--gl2:#FDBA74;--gd:#C2410C;--gink:#1F0D03;--grgb:251,146,60;--c:#FDE68A;--crgb:253,230,138}
-:host([data-maep-theme=teal]){--g:#2DD4BF;--gl:#CCFBF1;--gl2:#5EEAD4;--gd:#0F766E;--gink:#03140F;--grgb:45,212,191;--c:#93C5FD;--crgb:147,197,253}
+:host{display:block;height:100%;--g:#4ADE80;--gx:#1F7A6A;--gl:#BBF7D0;--gl2:#86EFAC;--gd:#15803D;--gink:#06120A;--grgb:74,222,128;--c:#8BE9FF;--crgb:139,233,255;--r:#F87171;--tx:#F3F5FF;--mut:rgba(226,232,255,.68);--glass:linear-gradient(150deg,rgba(255,255,255,.11),rgba(255,255,255,.035) 42%,rgba(255,255,255,.065));--bd:1px solid rgba(255,255,255,.13)}
+:host([data-maep-theme=pink]){--gx:#7B1E5A;--g:#FF4D6D;--gl:#FFC2CE;--gl2:#FF9EB5;--gd:#C9184A;--gink:#2A0610;--grgb:255,77,109;--c:#FF9EB5;--crgb:255,158,181}
+:host([data-maep-theme=blue]){--gx:#3730A3;--g:#60A5FA;--gl:#DBEAFE;--gl2:#93C5FD;--gd:#1D4ED8;--gink:#06101F;--grgb:96,165,250;--c:#A5F3FC;--crgb:165,243,252}
+:host([data-maep-theme=purple]){--gx:#86198F;--g:#A78BFA;--gl:#EDE9FE;--gl2:#C4B5FD;--gd:#6D28D9;--gink:#12081F;--grgb:167,139,250;--c:#F0ABFC;--crgb:240,171,252}
+:host([data-maep-theme=orange]){--gx:#9F1239;--g:#FB923C;--gl:#FFEDD5;--gl2:#FDBA74;--gd:#C2410C;--gink:#1F0D03;--grgb:251,146,60;--c:#FDE68A;--crgb:253,230,138}
+:host([data-maep-theme=teal]){--gx:#1E40AF;--g:#2DD4BF;--gl:#CCFBF1;--gl2:#5EEAD4;--gd:#0F766E;--gink:#03140F;--grgb:45,212,191;--c:#93C5FD;--crgb:147,197,253}
 *{box-sizing:border-box}
 button{font-family:inherit;cursor:pointer;color:inherit}
 button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
