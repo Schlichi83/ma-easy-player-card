@@ -64,6 +64,16 @@ const I = {
    2.9.1: also used when there is no art, when it fails to load, or when it is a plain grey placeholder
    (YouTube Music's "no cover" disc, which Music Assistant can pass along for every song). */
 const MAEP_ART = new Map();
+/* The song's picture as the page can load it. Music Assistant hands Home Assistant its own address for the art
+   (http://<server>:8095/imageproxy/…). On a dashboard opened over https the browser blocks that http image as
+   mixed content, so the card would fall back to the iTunes / MusicBrainz lookup, which often has nothing for new
+   songs. In that case use Home Assistant's own image proxy (entity_picture_local), which is served over the
+   dashboard's address. Everywhere else the original address is kept. */
+const artSrc = (a) => {
+  const pic = a && a.entity_picture;
+  if (pic && a.entity_picture_local && location.protocol === 'https:' && /^http:/i.test(pic)) return a.entity_picture_local;
+  return pic;
+};
 const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const artFirst = (a) => String(a || '').split(/,|&|\/|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+/i)[0].trim();
@@ -742,10 +752,10 @@ class MAEasyPlayerCard extends HTMLElement {
       if (td.player.correctionMode !== mode) { try { td.player.setCorrectionMode(mode); } catch (err) { /* ignore */ } }
     }
     if (s.state !== 'playing' && s.state !== 'paused') return;
-    const key = [a.media_title, a.media_artist, a.entity_picture].join('|');
+    const key = [a.media_title, a.media_artist, artSrc(a)].join('|');
     if (key !== this._tdMsKey && typeof MediaMetadata !== 'undefined') {
       this._tdMsKey = key;
-      const big = this._artFor(a.entity_picture, a.media_title, a.media_artist);
+      const big = this._artFor(artSrc(a), a.media_title, a.media_artist);
       const pic = big ? new URL(big, location.href).href : '';
       try { ms.metadata = new MediaMetadata({ title: a.media_title || '', artist: a.media_artist || '', album: a.media_album_name || '', artwork: pic ? [{ src: pic, sizes: '512x512' }] : [] }); } catch (err) { /* ignore */ }
       if (!this._tdMsSet) {
@@ -1136,7 +1146,7 @@ class MAEasyPlayerCard extends HTMLElement {
         else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
       }
       /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
-      let pic = kind ? a.entity_picture : this._artFor(a.entity_picture, title, artist);
+      let pic = kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
       if (kind && !pic) pic = this._podArt(album || artist || '');
       this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id };
       this._lastAt = Date.now();
@@ -1149,7 +1159,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (lm && lm.player === s.entity_id && left > 0) {
       clearTimeout(this._graceT);
       this._graceT = setTimeout(() => { if (this._view === 'now') this._renderView(); this._renderMini(); }, left + 50);
-      return Object.assign({}, lm, { grace: true, pic: (a.entity_picture && this._artFor(a.entity_picture, a.media_title, a.media_artist)) || lm.pic });
+      return Object.assign({}, lm, { grace: true, pic: (a.entity_picture && this._artFor(artSrc(a), a.media_title, a.media_artist)) || lm.pic });
     }
     return null;
   }
@@ -1491,7 +1501,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, artSrc(a), a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
