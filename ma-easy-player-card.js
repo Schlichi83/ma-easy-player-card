@@ -1290,7 +1290,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
     const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
       : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
-      : `<div class="art${badge ? ' badged' : ''}" style="background:${gradFor((m && m.title) || 'x')}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
+      : `<div class="art${badge ? ' badged' : ''}" style="background:${active ? gradFor(m.title || 'x') : 'linear-gradient(135deg, var(--g) 0%, var(--gd) 100%)'}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
     const dim = live ? ' dim" disabled aria-disabled="true' : '';
     return `<section class="np">
       <div class="wash"></div>
@@ -1623,6 +1623,10 @@ class MAEasyPlayerCard extends HTMLElement {
     if (pic) {
       w.classList.add('artbg');
       w.style.background = 'url("' + pic + '") center / cover no-repeat';
+    } else if (!m) {
+      /* Nothing playing: the color theme's own colors. */
+      w.classList.remove('artbg');
+      w.style.background = 'radial-gradient(circle at 25% 35%, rgba(var(--grgb), .55) 0%, transparent 48%), radial-gradient(circle at 80% 70%, rgba(var(--crgb), .35) 0%, transparent 52%)';
     } else {
       const h = hash(a.media_title || 'x') % 360;
       w.classList.remove('artbg');
