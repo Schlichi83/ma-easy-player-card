@@ -32,6 +32,16 @@ What that means for you:
 
 ---
 
+## What's new in 2.12.0
+
+- **Group volume.** When you play to a group, the volume bar and mute control the whole group, using Music Assistant's own group volume (with Music Assistant Queue Actions; without it, the card moves every speaker by the same amount). A new two-speaker button next to mute shows each speaker's own volume and mute, and hides them again. Set `group_volume: false` to control only the selected speaker, as before. Thanks to @badgerspoke for the idea and the first version (#4).
+- **Drag the volume bar.** Besides tapping and − / +, you can now drag any volume bar, and a small bubble shows the level as you drag. Thanks to @Schlichi83 (#7).
+- **− / + land on whole steps.** With a step of 5, a speaker at 48 goes to 50 or 45, so grouped speakers are easy to line up.
+- **Clear in Up next works again** with the current Music Assistant Queue Actions, which had started refusing it or clearing only part of the list. Thanks to @Schlichi83 (#10).
+- **More search results.** The new `search_limit` option (also in the visual editor) sets how many songs, artists, albums and so on Search shows per kind: 12 by default, up to 200. Thanks to @Schlichi83 (#9).
+- **Album art over https.** When Home Assistant is opened through https, Music Assistant's covers were blocked by the browser. The card now uses Home Assistant's own image proxy in that case. Thanks to @Schlichi83 (#5).
+- **Long speaker names** on the Speakers screen now wrap onto a second line instead of hiding under the buttons. Thanks to @badgerspoke.
+
 ## What's new in 2.11.0
 
 - **Podcasts and audiobooks.** A new **Podcasts** menu button shows the shows in your Music Assistant library. Tap a show for its episodes, newest first, with how much is left on ones you started, or tap **Play the latest episode**. Audiobooks get their own tab, with a bar showing how far you got. The button appears by itself once Music Assistant has podcasts or audiobooks (`show_podcasts: false` hides it). Search has a **Podcasts** filter too, so you can find a new show and open it straight from the results.
@@ -236,7 +246,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.11.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
