@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.11.0';
+const CCM_VERSION = '2.12.1';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -33,6 +33,7 @@ const I = {
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   volume: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5h3.5L11 5.5v13l-4.5-4H3z" fill="currentColor"/><path d="M14.5 9.2a4 4 0 0 1 0 5.6M17.2 6.8a7.6 7.6 0 0 1 0 10.4M19.9 4.4a11 11 0 0 1 0 15.2"/></svg>',
+  group: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5.2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h5"/><circle cx="6.5" cy="12.2" r="1.7"/><rect x="10.5" y="6" width="10.5" height="15" rx="2.2"/><circle cx="15.75" cy="10" r="1.1"/><circle cx="15.75" cy="15.8" r="2.7"/></svg>',
   volumeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5h3.5L11 5.5v13l-4.5-4H3z" fill="currentColor"/><path d="M14.5 9.2a4 4 0 0 1 0 5.6M17.2 6.8a7.6 7.6 0 0 1 0 10.4" opacity=".55"/><path d="M3 3l18 18" stroke-width="2.4"/></svg>',
   speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7.5" r="1"/></svg>',
   chevDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
@@ -575,6 +576,8 @@ class MAEasyPlayerCard extends HTMLElement {
     this._fsLong = !on;
     this._fs = on; this.classList.toggle('fs', on);
     if (on && this._queueOpen) { this._queueOpen = false; this._renderTray(); }
+    /* Full screen closes each speaker's volume list (it can push the cover off a phone screen); the button reopens it. */
+    if (on && this._gvKey) { this._gvKey = null; this._sig = null; if (this._view === 'now') this._renderView(); }
     requestAnimationFrame(() => this._alignEnds());
   }
   /* Go full screen after a stretch with no touches, only on Now Playing while music is playing. */
@@ -994,16 +997,25 @@ class MAEasyPlayerCard extends HTMLElement {
     const P = this._player;
     if (!b || !P || (e.button != null && e.button !== 0)) return;
     const ent = b.dataset.ve || this._volEnt(P) || P, fill = b.querySelector('.volfill');
+    const rows = b.dataset.ve ? [] : this._groupRows();
+    const setV = (x) => rows.length ? this._groupVolSet(rows, x) : this._volSet(ent, x);
     const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
     const x0 = e.clientX;
-    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null;
-    const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); this._volSet(ent, v).catch(() => {}); };
+    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null, bub = null;
+    const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); Promise.resolve(setV(v)).catch(() => {}); };
     const move = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
-      if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
+      if (!moved) {
+        moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none';
+        bub = document.createElement('span'); bub.className = 'vbub'; (b.parentNode || b).appendChild(bub);
+      }
       v = at(ev);
-      if (fill) fill.style.width = Math.round(v * 100) + '%';
+      const pct = Math.round(v * 100);
+      if (fill) fill.style.width = pct + '%';
+      /* Show the level under the finger while dragging (and in the speaker's number, if it has one). */
+      if (bub) { bub.textContent = pct; bub.style.left = pct + '%'; }
+      const num = b.closest('.volrow') && b.closest('.volrow').querySelector('.gpct'); if (num) num.textContent = pct;
       const wait = 150 - (Date.now() - sentAt);
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
@@ -1013,6 +1025,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
       if (fill) fill.style.transition = '';
+      if (bub) bub.remove();
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
@@ -1102,17 +1115,89 @@ class MAEasyPlayerCard extends HTMLElement {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
-  _muted() {
+  _muted(p = this._player) {
     /* mute_states: { player: input_boolean } shows mute from a helper (e.g. a soundbar muted by IR). */
-    const msE = (this._config.mute_states || {})[this._player], ms = msE && this._st(msE);
+    const msE = (this._config.mute_states || {})[p], ms = msE && this._st(msE);
     if (ms) return ms.state === 'on';
-    const e = this._volEnt(this._player), v = this._st(e);
+    const e = this._volEnt(p), v = this._st(e);
     if (v && typeof v.attributes.is_volume_muted === 'boolean') return v.attributes.is_volume_muted;
     return !!(this._muteLocal || {})[e];
   }
   _extraVols() {
     return (this._config.chips || []).filter((c) => c.volume_entity && this._chipVis(c) && this._chipOn(c) && this._st(c.volume_entity))
       .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || T_('Zone'), vol: Math.round(this._volLevel(c.volume_entity) * 100) }));
+  }
+  /* Group volume (thanks to badgerspoke, #4). When the selected speaker plays to a group, the main volume bar
+   * and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute.
+   * Like the Easy Music app, the group uses Music Assistant's own group volume and group mute (through
+   * Music Assistant Queue Actions). Without it, or when a speaker sends its volume or mute elsewhere
+   * (volume_entities, mute_scripts), the card moves every speaker by the same amount itself.
+   * group_volume: false turns all of this off. */
+  _groupMembers() {
+    const P = this._player, s = this._st(P);
+    if (!s || this._config.group_volume === false) return [];
+    const all = [...new Set([P, ...this._baseMembers(P), ...(s.attributes.group_members || [])])];
+    return all.length > 1 ? all.filter((m) => !this._isGroupEnt(m)) : [];
+  }
+  _groupRows() {
+    const rows = [], seen = new Set();
+    for (const m of this._groupMembers()) {
+      const ent = this._volEnt(m), st = this._st(ent);
+      if (seen.has(ent) || !st || ['unavailable', 'unknown'].includes(st.state)) continue;
+      const a = st.attributes;
+      if (!ent.startsWith('input_number.') && !Number.isFinite(a.volume_level)) continue;
+      seen.add(ent);
+      const level = this._volLevel(ent);
+      rows.push({ member: m, entity: ent, label: this._name(m), level, vol: Math.round(level * 100), muted: this._muted(m) });
+    }
+    return rows.length > 1 ? rows : [];
+  }
+  /* − / + land on whole steps (48 → 50 or 45 with a step of 5), so speakers can be lined up with each other. */
+  _volStep(cur, d) {
+    const k = Math.max(1, Number(this._config.volume_step) || 5), p = Math.round(cur * 100);
+    const n = d > 0 ? (Math.floor(p / k) + 1) * k : (Math.ceil(p / k) - 1) * k;
+    return Math.min(100, Math.max(0, n)) / 100;
+  }
+  _groupKey(rows) { return this._player + '|' + rows.map((x) => x.member).sort().join(','); }
+  _groupLevel(rows) { return rows.reduce((t, x) => t + x.level, 0) / rows.length; }
+  _groupMuted(rows) { return rows.every((x) => x.muted); }
+  /* Music Assistant can do the group itself when every speaker is a plain Music Assistant speaker. */
+  _groupPid(rows) {
+    const cfg = this._config, pid = this._entToPid && this._entToPid[this._player];
+    if (!this._mqEntry || !pid) return null;
+    if (rows.some((x) => x.entity !== x.member || (cfg.mute_scripts || {})[x.member] || (cfg.mute_states || {})[x.member])) return null;
+    return pid;
+  }
+  _groupVolSet(rows, v) {
+    v = Math.min(1, Math.max(0, v));
+    const pid = this._groupPid(rows);
+    if (pid) return this._ma('players/cmd/group_volume', { player_id: pid, volume_level: Math.round(v * 100) }).catch(() => this._groupVolSpread(rows, v));
+    return this._groupVolSpread(rows, v);
+  }
+  /* Move every speaker by the same amount so the average lands on v (speakers at 0 or 100 pass their share on). */
+  _groupVolSpread(rows, v) {
+    const clamp = (x) => Math.min(1, Math.max(0, x)), total = v * rows.length;
+    let lo = -1, hi = 1;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (rows.reduce((t, x) => t + clamp(x.level + mid), 0) < total) lo = mid; else hi = mid; }
+    return Promise.all(rows.map((x) => this._volSet(x.entity, clamp(x.level + hi))));
+  }
+  _groupMute(rows, want) {
+    const pid = this._groupPid(rows);
+    this._muteLocal = this._muteLocal || {};
+    rows.forEach((x) => { this._muteLocal[x.entity] = want; });
+    if (pid) return this._ma('players/cmd/group_volume_mute', { player_id: pid, muted: want }).catch(() => this._groupMuteEach(rows, want));
+    return this._groupMuteEach(rows, want);
+  }
+  _groupMuteEach(rows, want) {
+    return Promise.all(rows.filter((x) => x.muted !== want).map((x) => this._muteOne(x.member, want)));
+  }
+  /* Mute or unmute one speaker: its mute_scripts script (a toggle) or its volume device. */
+  _muteOne(m, want) {
+    const ms = (this._config.mute_scripts || {})[m];
+    if (ms) return this._svc('script', 'turn_on', {}, { entity_id: ms });
+    const ve = this._volEnt(m);
+    this._muteLocal = this._muteLocal || {}; this._muteLocal[ve] = want;
+    return this._svc('media_player', 'volume_mute', { is_volume_muted: want }, { entity_id: ve });
   }
   _chipOn(c) { const s = this._st(c.entity); return !!s && (c.active_states || ['on']).includes(s.state); }
   /* A chip with show_for only appears when the selected speaker (or a speaker grouped with it) is in that list. */
@@ -1123,18 +1208,57 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   _topKey() { return this._player + '|' + this._groupLabel() + '|' + (this._config.chips || []).map((c) => this._chipVis(c) + ':' + this._chipOn(c)).join(','); }
 
+  /* The middle layout (cover and title on top, controls across below) is only used when the card is
+   * 701–1100 px wide and tall enough for it. Short, wide screens (e.g. a 960 × 600 tablet) keep the cover
+   * beside the controls. Decided once per card size, so the layout change can't flip it back and forth. */
+  _midFit() {
+    const r = this.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+    if (!w || (this._midW === w && this._midH === h)) return;
+    this._midW = w; this._midH = h;
+    const on = w >= 701 && w <= 1100 && h >= 660 && h >= 0.75 * (w - 140);
+    if (on !== this.classList.contains('mid')) this.classList.toggle('mid', on);
+  }
+  /* On a short screen the open speaker list can push the song title up under the Lyrics / Up next buttons:
+   * shorten the list (it scrolls) until the title clears them. */
+  _gvFit() {
+    const R = this.shadowRoot, gv = R.querySelector('.gvols'), t = R.querySelector('.titles'), nb = R.querySelector('.npbtns');
+    if (!gv || !t || !nb || this._fs) return;
+    gv.style.maxHeight = '';
+    /* Only when the buttons sit above the title (on phones and upright tablets they come after the list). */
+    if (nb.getBoundingClientRect().top > t.getBoundingClientRect().top) return;
+    const over = nb.getBoundingClientRect().bottom + 10 - t.getBoundingClientRect().top;
+    if (over > 0) gv.style.maxHeight = Math.max(70, gv.clientHeight - over) + 'px';
+  }
+  /* Phone layout on a tablet held upright (card 520–700 px wide): a full-width cover is so tall that the
+   * volume row ends up below the screen. Shrink the cover just enough for everything to fit; phones keep it full width. */
+  _artFit() {
+    const art = this.shadowRoot.querySelector('.np > .art');
+    if (!art) return;
+    const r = this.getBoundingClientRect(), w = r.width;
+    if (w < 520 || w > 700 || this._view !== 'now') { if (art.style.maxWidth) art.style.maxWidth = ''; return; }
+    /* Fit down to the bottom of the main volume row (the buttons below it may scroll). */
+    const vr = this.shadowRoot.querySelector('.volrow'); if (!vr) return;
+    const ah = art.getBoundingClientRect().height, other = vr.getBoundingClientRect().bottom - r.top - ah;
+    const top = Math.max(0, r.top + (window.scrollY || 0));
+    const cap = Math.max(240, Math.floor(window.innerHeight - top - other - 16));
+    const want = cap < art.parentNode.clientWidth ? cap + 'px' : '';
+    if (art.style.maxWidth !== want) { art.style.maxWidth = want; art.style.marginInline = want ? 'auto' : ''; }
+  }
   /* End the progress and volume bars just left of the "Stop all music" button. */
   _alignEnds() {
+    this._midFit();
     const sa = this.shadowRoot.querySelector('[data-a="stopall"]'), inf = this.shadowRoot.querySelector('.info');
     if (!sa || !inf) return;
     const ir = inf.getBoundingClientRect(), d = Math.round(ir.right - sa.getBoundingClientRect().left + 12);
     inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 ? d : 0) + 'px');
+    this._gvFit();
+    this._artFit();
   }
 
   _renderView() {
     const v = this._view, el = this._$('.view');
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
-    if (v === 'now') el.innerHTML = this._htmlNow();
+    if (v === 'now') { el.innerHTML = this._htmlNow(); requestAnimationFrame(() => { this._gvFit(); this._artFit(); }); }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
@@ -1394,7 +1518,9 @@ class MAEasyPlayerCard extends HTMLElement {
     const kind = active ? m.kind || '' : '', live = active && this._isLive(s, m);
     const kicker = T_(active ? (m.grace ? 'Loading next song on {0}' : playing ? 'Playing on {0}' : 'Paused on {0}') : 'Nothing playing on {0}', this._groupLabel());
     const rep = a.repeat || 'off';
-    const vol = Math.round(this._volLevel(this._volEnt(this._player), s) * 100);
+    const gRows = this._groupRows(), gOpen = !!gRows.length && this._gvKey === this._groupKey(gRows);
+    const mainMuted = gRows.length ? this._groupMuted(gRows) : this._muted();
+    const vol = Math.round((gRows.length ? this._groupLevel(gRows) : this._volLevel(this._volEnt(this._player), s)) * 100);
     const pic = active ? m.pic : null;
     const uri = active ? m.uri || a.media_content_id : '';
     if (uri && (this._favShow() || kind === 'episode' || live)) this._itemPeek(uri);
@@ -1431,11 +1557,18 @@ class MAEasyPlayerCard extends HTMLElement {
           ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="${T_('Ahead 30 seconds')}" title="${T_('Ahead 30 seconds')}">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="${T_('Repeat')} ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
           <button class="sq sm stopbtn" data-a="stop" aria-label="${T_('Stop')}">${I.stop}</button>
         </div>
-        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="${T_('Sleep timer')}${this._sleepLeft() ? ', ' + T_('{0} min left', this._sleepLeft()) : ''}" title="${T_('Sleep timer')}">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="${this._eqLit() ? T_('Sound (equalizer on)') : T_('Sound (equalizer off)')}" title="${T_('Sound')}">${I.eq}</button>` : ''}<button class="volico ${this._muted() ? 'muted' : ''}" data-a="mute" aria-label="${this._muted() ? T_('Unmute') : T_('Mute')}">${this._muted() ? I.volumeOff : I.volume}</button>
-          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${T_('Volume down')}">−</button>
-          <div class="volcol"><div class="vol" data-a="volset"><div class="volfill" style="width:${vol}%"></div></div></div>
-          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${T_('Volume up')}">+</button>
-        </div>${this._extraVols().map((x) => `
+        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="${T_('Sleep timer')}${this._sleepLeft() ? ', ' + T_('{0} min left', this._sleepLeft()) : ''}" title="${T_('Sleep timer')}">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="${this._eqLit() ? T_('Sound (equalizer on)') : T_('Sound (equalizer off)')}" title="${T_('Sound')}">${I.eq}</button>` : ''}${gRows.length ? `<button class="volico groupico ${gOpen ? 'lit' : ''}" data-a="gvols" aria-expanded="${gOpen}" aria-label="${gOpen ? T_("Hide each speaker's volume") : T_("Show each speaker's volume")}" title="${T_("Each speaker's volume")}">${I.group}</button>` : ''}<button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${gRows.length ? (mainMuted ? T_('Unmute the group') : T_('Mute the group')) : (mainMuted ? T_('Unmute') : T_('Mute'))}">${mainMuted ? I.volumeOff : I.volume}</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${gRows.length ? T_('Group volume down') : T_('Volume down')}">−</button>
+          <div class="volcol"><div class="vol" data-a="volset" aria-label="${gRows.length ? T_('Group volume') : T_('Volume')}"><div class="volfill" style="width:${vol}%"></div></div></div>
+          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${gRows.length ? T_('Group volume up') : T_('Volume up')}">+</button>
+        </div>${gOpen ? `<div class="gvols">${gRows.map((x) => `
+        <div class="volrow vol2 gvol"><span class="vlbl" title="${esc(x.label)}">${esc(x.label)}</span>
+          <button class="volico gmute ${x.muted ? 'muted' : ''}" data-a="mute" data-member="${esc(x.member)}" aria-label="${esc(x.muted ? T_('Unmute {0}', x.label) : T_('Mute {0}', x.label))}">${x.muted ? I.volumeOff : I.volume}</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume down', x.label))}">−</button>
+          <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume', x.label))}"><div class="volfill" style="width:${x.vol}%"></div></div></div>
+          <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume up', x.label))}">+</button>
+          <span class="gpct">${x.vol}</span>
+        </div>`).join('')}</div>` : ''}${this._extraVols().map((x) => `
         <div class="volrow vol2"><span class="vlbl">${esc(x.label)}</span>
           <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume down', x.label))}">−</button>
           <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}"><div class="volfill" style="width:${x.vol}%"></div></div></div>
@@ -1828,7 +1961,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, artSrc(a), a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, artSrc(a), a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._groupRows().map((x) => x.entity + ':' + x.vol + ':' + x.muted).join(',') + '#' + this._gvKey + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -2714,10 +2847,13 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'stop': this._lastMeta = null; if (P) { this._stopAt[P] = Date.now(); delete this._pz[P]; this._opt = null; this._queue = []; this._sig = null; this._onHass(); this._renderTray(); this._do(this._svc('media_player', 'media_stop', {}, tgt), T_('Stopped')); } break;
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
-      case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
-        if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
+      case 'gvols': { const k = this._groupKey(this._groupRows()); this._gvKey = this._gvKey === k ? null : k; this._renderView(); this._$('.groupico')?.focus({ preventScroll: true }); break; }
+      case 'vol': if (!b.dataset.ve && P) { const g = this._groupRows(); if (g.length) { this._do(this._groupVolSet(g, this._volStep(this._groupLevel(g), +b.dataset.d))); break; } }
+        if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
+        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, this._volStep(v, +b.dataset.d))); break; }
+        if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = this._volStep(v, +b.dataset.d); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'volset': if (Date.now() - (this._volDragEnd || 0) < 350) break; /* the drag already set it */
+        if (!b.dataset.ve && P) { const g = this._groupRows(); if (g.length) { const r = b.getBoundingClientRect(); this._do(this._groupVolSet(g, (e.clientX - r.left) / r.width)); break; } }
         if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
@@ -2746,7 +2882,13 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'saveq': this._saveQueue(); break;
       case 'fs': this._setFs(true); break;
       case 'fsexit': this._setFs(false); break;
-      case 'mute': if (P) {
+      case 'mute': if (b.dataset.member) {
+        const m = b.dataset.member;
+        this._do(this._muteOne(m, !this._muted(m))); this._sig = null; if (this._view === 'now') this._renderView();
+      } else if (P && this._groupRows().length) {
+        const g = this._groupRows();
+        this._do(this._groupMute(g, !this._groupMuted(g))); this._sig = null; if (this._view === 'now') this._renderView();
+      } else if (P) {
         /* mute_scripts: { player: script } runs a script instead (e.g. mute a receiver and a second zone together). */
         const ms = (this._config.mute_scripts || {})[P];
         if (ms) { this._do(this._svc('script', 'turn_on', {}, { entity_id: ms })); this._sig = null; }
@@ -2963,7 +3105,7 @@ img.broken{display:none}
 .sq.txt{font-size:30px;font-weight:500;color:#fff}
 .sq .one{position:absolute;right:7px;bottom:5px;font-style:normal;font-size:11px;font-weight:700}
 .stopbtn{border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.14)}.stopbtn svg{width:26px;height:26px}
-.bigplay{width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 30% 22%,var(--gl) 0%,var(--g) 55%,var(--gd) 100%);color:var(--gink);display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px -6px var(--g)}
+.bigplay{flex:none;width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 30% 22%,var(--gl) 0%,var(--g) 55%,var(--gd) 100%);color:var(--gink);display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px -6px var(--g)}
 .bigplay svg{width:56px;height:56px}
 .volrow{display:flex;align-items:center;gap:14px;margin-right:var(--endpad,0px)}
 .volcol{flex:1;display:flex;flex-direction:column;gap:6px}
@@ -2972,6 +3114,16 @@ img.broken{display:none}
 .volico{flex:none;display:flex;align-items:center;justify-content:center;padding:6px;margin:-6px;border:none;background:transparent;border-radius:12px;color:rgba(236,240,255,.8)}.volico.muted{color:var(--r)}.volico svg{width:30px;height:30px}
 .vlbl{flex:none;min-width:30px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(226,232,255,.7);line-height:1.1}
 .vol2{margin-top:-6px}
+.groupico.lit{color:var(--g)}
+.volcol{position:relative}
+.vbub{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);min-width:40px;padding:4px 8px;border-radius:10px;background:rgba(10,12,22,.92);border:1px solid rgba(139,233,255,.45);color:#fff;font-size:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none;z-index:3}
+.gvols{display:flex;flex-direction:column;gap:12px;max-height:clamp(120px,26vh,260px);overflow-y:auto;padding:20px 0 2px;margin-top:-16px;margin-right:var(--endpad,0px)}
+.gvols .vol2{margin-top:0;gap:10px;margin-right:0}
+.gvol .vlbl{flex:0 1 26%;min-width:64px;overflow:hidden;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;letter-spacing:.04em}
+.gvol .vol{height:12px}
+.volico.gmute svg{width:22px;height:22px}
+@media (max-width:700px){.gvols{max-height:none;overflow:visible}}
+.gpct{flex:none;width:28px;text-align:right;font-size:13px;color:rgba(226,232,255,.7);font-variant-numeric:tabular-nums}
 .npbtns{position:absolute;top:20px;right:20px;z-index:2;display:flex;gap:10px}
 .mixbtn{border-color:rgba(196,181,253,.5)!important}.mixbtn svg{color:#C4B5FD}
 .qbtn{height:48px;padding:0 18px 0 14px;border-radius:999px;border:1px solid rgba(var(--crgb),.45);background:rgba(10,12,22,.55);color:#fff;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
@@ -3020,10 +3172,10 @@ img.broken{display:none}
 .groupbox{display:flex;flex-direction:column;gap:12px;padding:18px 20px;border-radius:28px;border:1px solid rgba(var(--grgb),.35);background:linear-gradient(150deg,rgba(var(--grgb),.14),rgba(255,255,255,.04) 60%)}
 .ghead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .gsum{font-size:21px;font-weight:600;color:#fff}
-.spk{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:14px}
-.scard{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:84px;padding:12px 14px;border-radius:24px;border:var(--bd);background:var(--glass)}
+.spk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(380px,100%),1fr));gap:14px}
+.scard{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0;min-height:84px;padding:12px 14px;border-radius:24px;border:var(--bd);background:var(--glass)}
 .scard.on{border-color:rgba(var(--grgb),.55);background:linear-gradient(150deg,rgba(var(--grgb),.24),rgba(255,255,255,.045) 60%)}
-.spick{flex:1 1 220px;min-width:0;display:flex;align-items:center;gap:14px;padding:0;border:none;background:transparent;text-align:left}
+.spick{flex:1 1 210px;min-width:0;display:flex;align-items:center;gap:14px;padding:0;border:none;background:transparent;text-align:left}
 .orb{flex:none;width:52px;height:52px;border-radius:17px;display:flex;align-items:center;justify-content:center;background:rgba(var(--grgb),.14);color:var(--g)}
 .orb svg{width:24px;height:24px}
 .tdcard{border-style:dashed}
@@ -3031,9 +3183,9 @@ img.broken{display:none}
 .tdcard .tdnote{margin-top:4px;color:#FCD34D;white-space:normal}
 .scard.on .orb{background:radial-gradient(circle at 30% 22%,var(--gl) 0%,var(--g) 55%,var(--gd) 100%);color:var(--gink)}
 .stxt{display:flex;flex-direction:column;min-width:0}
-.stxt b{font-size:17px;font-weight:600}
+.stxt b{font-size:17px;font-weight:600;overflow-wrap:anywhere}
 .stxt small{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sbtns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center;flex:0 1 auto;margin-left:auto}
+.sbtns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center;flex:0 1 auto;margin-left:auto;min-width:0}
 .tag{display:inline-flex;align-items:center;height:44px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;background:rgba(255,255,255,.12)}
 .tag.dash{background:transparent;border:1px dashed rgba(255,255,255,.25);color:var(--mut)}
 /* mini */
@@ -3145,11 +3297,11 @@ img.broken{display:none}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(var(--grgb),.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.bad{border-color:rgba(248,113,113,.6)}
-@container maep (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
+@container maep (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:clamp(6px,1.1cqw,12px);flex-wrap:nowrap}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
 /* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
 @container maep (min-width:901px){@supports (width:1cqw){
 .np{container-type:size}
-.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
+.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh,calc(100cqw - 474px))}
 :host(.fs) .art,:host(.display) .art{--artmax:60cqw}
 }}
 @container maep (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
@@ -3157,18 +3309,19 @@ img.broken{display:none}
 /* Medium width (e.g. a tablet's main column next to a sidebar): art and song info side by side on top,
    the transport buttons and volume across the full width below, so the space under the art gets used. */
 @container maep (min-width:701px) and (max-width:1100px){
-.wrap{flex-direction:row}.rail{width:120px;flex-direction:column;overflow-x:visible}.nav{min-width:0}.nav span{white-space:nowrap}
-.np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
-.info{display:contents}
+:host(.mid) .wrap{flex-direction:row}:host(.mid) .rail{width:120px;flex-direction:column;overflow-x:visible}:host(.mid) .nav{min-width:0}:host(.mid) .nav span{white-space:nowrap}
+:host(.mid) .np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
+:host(.mid) .info{display:contents}
 /* .info no longer lifts its children above the blurred wash, so lift them here. */
-.titles,.prog-wrap,.ctrls,.volrow{position:relative;z-index:1}
-.art{grid-column:1;grid-row:1/3;align-self:end;width:min(40cqw,380px);max-width:none;height:auto}
-.titles{grid-column:2;grid-row:1;align-self:end;margin-top:0;padding-right:0}
-.title{font-size:32px}
-.prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
-.ctrls,.volrow{grid-column:1/-1;margin-right:0}
-.ctrls{justify-content:center;flex-wrap:nowrap}
-.recent{grid-column:2;grid-row:2;align-self:start}
+:host(.mid) .titles,:host(.mid) .prog-wrap,:host(.mid) .ctrls,:host(.mid) .volrow{position:relative;z-index:1}
+:host(.mid) .art{grid-column:1;grid-row:1/3;align-self:end;width:min(40cqw,380px);max-width:none;height:auto}
+:host(.mid) .titles{grid-column:2;grid-row:1;align-self:end;margin-top:0;padding-right:0}
+:host(.mid) .title{font-size:32px}
+:host(.mid) .prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
+:host(.mid) .ctrls,:host(.mid) .volrow{grid-column:1/-1;margin-right:0}
+:host(.mid) .ctrls{justify-content:center;flex-wrap:nowrap}
+:host(.mid) .gvols{grid-column:1/-1;margin-right:0;position:relative;z-index:1}
+:host(.mid) .recent{grid-column:2;grid-row:2;align-self:start}
 }
 @media (max-width:700px){:host{height:auto}}
 @container maep (max-width:700px){
@@ -3280,7 +3433,7 @@ img.broken{display:none}
  * Top buttons (chips) and saved one-tap groups (presets) are kept as they are and edited in YAML.
  */
 const MAEP_ED_DEFAULTS = {
-  show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
+  show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true, group_volume: true,
   show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_podcasts: true, show_search: true,
   favorites: true, power_buttons: true, transcripts: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
@@ -3324,6 +3477,7 @@ const MAEP_ED_LABELS = {
   queue_settings: 'Show Smart fades and Autoplay in Up next',
   follow_playing: 'Switch to the speaker that starts playing',
   volume_step: 'Volume button step',
+  group_volume: 'Group volume (grouped speakers: one bar for the group, a button for each speaker)',
   instant_mix: 'Show the Instant mix button',
   mix_provider: 'Instant Mix source',
   mix_size: 'Instant Mix length (songs)',
@@ -3421,7 +3575,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     const perSpeaker = (name, title, sel) => ({ type: 'expandable', name, title, icon: 'mdi:speaker',
       schema: sp.length ? sp.map((s) => ({ name: s.e, label: s.n, selector: sel })) : [] });
     const out = [
-      { type: 'expandable', name: 'maep_speakers', flatten: true, expanded: true, title: T_('Speakers'), icon: 'mdi:speaker-multiple', schema: [
+      { type: 'expandable', name: 'maep_speakers', flatten: true, title: T_('Speakers'), icon: 'mdi:speaker-multiple', schema: [
         { name: 'entity', selector: mp },
         { name: 'include', selector: mpMany },
         { name: 'exclude', selector: mpMany },
@@ -3474,6 +3628,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'queue_settings', selector: { boolean: {} } },
         { name: 'follow_playing', selector: { boolean: {} } },
         { name: 'volume_step', selector: num(1, 25, 1, '%') },
+        { name: 'group_volume', selector: { boolean: {} } },
         { name: 'instant_mix', selector: { boolean: {} } },
         ...(c.instant_mix !== false ? [
           { name: 'mix_provider', selector: { text: {} } },
@@ -3563,6 +3718,11 @@ class MAEasyPlayerCardEditor extends HTMLElement {
 /* German. Keys are the English texts used in the card; see T_() at the top of this file. */
 const MAEP_STRINGS = {
   de: {
+    'Group volume': 'Gruppenlautstärke', 'Volume': 'Lautstärke', 'Group volume down': 'Gruppe leiser', 'Group volume up': 'Gruppe lauter',
+    'Mute the group': 'Gruppe stummschalten', 'Unmute the group': 'Ton der Gruppe an', "Each speaker's volume": 'Lautstärke der einzelnen Lautsprecher',
+    "Show each speaker's volume": 'Lautstärke der einzelnen Lautsprecher zeigen', "Hide each speaker's volume": 'Lautstärke der einzelnen Lautsprecher ausblenden',
+    'Mute {0}': '{0} stummschalten', 'Unmute {0}': 'Ton an: {0}', '{0} volume': 'Lautstärke {0}',
+    'Group volume (grouped speakers: one bar for the group, a button for each speaker)': 'Gruppenlautstärke (gruppierte Lautsprecher: ein Regler für die Gruppe, eine Taste für die einzelnen Lautsprecher)',
     // navigation and titles
     'Now Playing': 'Läuft gerade', 'Discover': 'Entdecken', 'Playlists': 'Playlists', 'Artists': 'Künstler', 'Albums': 'Alben',
     'Radio': 'Radio', 'Radio stations': 'Radiosender', 'Podcasts': 'Podcasts', 'Search': 'Suche', 'Speakers': 'Lautsprecher', 'Home': 'Start',

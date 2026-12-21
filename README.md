@@ -32,6 +32,27 @@ What that means for you:
 
 ---
 
+## What's new in 2.12.1
+
+- **German, and a language option.** The card now speaks German: menus, buttons, messages and the visual editor. It follows the language of your Home Assistant profile, or you can pick one per card under Advanced → Language. Other languages can be added the same way. Thanks to @Schlichi83 (#8).
+- **The layout follows the card's own width.** A card in a narrower column, for example next to a sidebar, now gets a layout made for that width instead of a cramped desktop one. On cards that are about 700–1100 px wide and tall enough, the cover and song sit side by side on top, with the controls and volume across the full width below. Thanks to @Schlichi83 (#6).
+- **Better on tablets and smaller screens:**
+  - Full screen leaves room for the controls, so the buttons stay round and the volume bar is usable.
+  - With each speaker's volume open, the song title no longer slides under the Lyrics / Up next buttons.
+  - On a tablet held upright, the cover shrinks just enough for the volume row to fit on screen. Phones are unchanged.
+- **Group volume touch-ups.** Going full screen closes each speaker's volume list (the two-speaker button opens it again), and long speaker names use two lines instead of being cut off.
+- **Tidier visual editor.** Every section starts collapsed.
+
+## What's new in 2.12.0
+
+- **Group volume.** When you play to a group, the volume bar and mute control the whole group, using Music Assistant's own group volume (with Music Assistant Queue Actions; without it, the card moves every speaker by the same amount). A new two-speaker button next to mute shows each speaker's own volume and mute, and hides them again. Set `group_volume: false` to control only the selected speaker, as before. Thanks to @badgerspoke for the idea and the first version (#4).
+- **Drag the volume bar.** Besides tapping and − / +, you can now drag any volume bar, and a small bubble shows the level as you drag. Thanks to @Schlichi83 (#7).
+- **− / + land on whole steps.** With a step of 5, a speaker at 48 goes to 50 or 45, so grouped speakers are easy to line up.
+- **Clear in Up next works again** with the current Music Assistant Queue Actions, which had started refusing it or clearing only part of the list. Thanks to @Schlichi83 (#10).
+- **More search results.** The new `search_limit` option (also in the visual editor) sets how many songs, artists, albums and so on Search shows per kind: 12 by default, up to 200. Thanks to @Schlichi83 (#9).
+- **Album art over https.** When Home Assistant is opened through https, Music Assistant's covers were blocked by the browser. The card now uses Home Assistant's own image proxy in that case. Thanks to @Schlichi83 (#5).
+- **Long speaker names** on the Speakers screen now wrap onto a second line instead of hiding under the buttons. Thanks to @badgerspoke.
+
 ## What's new in 2.11.0
 
 - **Podcasts and audiobooks.** A new **Podcasts** menu button shows the shows in your Music Assistant library. Tap a show for its episodes, newest first, with how much is left on ones you started, or tap **Play the latest episode**. Audiobooks get their own tab, with a bar showing how far you got. The button appears by itself once Music Assistant has podcasts or audiobooks (`show_podcasts: false` hides it). Search has a **Podcasts** filter too, so you can find a new show and open it straight from the results.
@@ -236,7 +257,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.11.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -317,6 +338,7 @@ include:
 | `stop_all_script` | string | none | Script to run for **Stop all music**. |
 | `show_stop_all` | boolean | `true` | Set to `false` to hide the **Stop all music** button. |
 | `volume_step` | number | `5` | Volume change per − / + press. |
+| `group_volume` | boolean | `true` | When the selected speaker plays to a group, the volume bar and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute. Uses Music Assistant's own group volume when Music Assistant Queue Actions is installed. Set to `false` to control only the selected speaker. |
 | `pinned` | list | `[]` | Speakers listed first on the Speakers screen. |
 | `presets` | list | `[]` | One-tap groups (`name`, `leader`, `members`). |
 | `exclude` | list | `[]` | Speakers hidden from the Speakers screen. |
@@ -335,6 +357,7 @@ include:
 | `genre_limit` | number | `24` | Discover: most genre tiles to show (biggest first). |
 | `genre_shuffle_size` | number | `100` | Discover: songs queued when you shuffle a genre. |
 | `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
+| `language` | string | automatic | Language of the card's text: follows your Home Assistant profile, or set `en` or `de`. Anything not yet translated stays in English. |
 | `color_theme` | string | green | Accent color: `pink` (pink-red), `blue`, `purple`, `orange` or `teal`. |
 | `station_badge` | boolean | `true` | Radio: shows the station logo as a small badge on the song's cover. |
 | `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
