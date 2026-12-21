@@ -641,6 +641,7 @@ class MAEasyPlayerCard extends HTMLElement {
     });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
     root.addEventListener('pointerdown', (e) => this._volDragStart(e));
+    root.addEventListener('pointerdown', (e) => this._seekDragStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
@@ -991,6 +992,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null, bub = null;
     const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); Promise.resolve(setV(v)).catch(() => {}); };
     const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       if (!moved) {
         moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none';
@@ -1005,8 +1007,9 @@ class MAEasyPlayerCard extends HTMLElement {
       const wait = 150 - (Date.now() - sentAt);
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
-    const end = () => {
-      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+    const end = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
       if (fill) fill.style.transition = '';
@@ -1014,8 +1017,49 @@ class MAEasyPlayerCard extends HTMLElement {
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
-    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+    /* Listen on the window instead of capturing the pointer: Fully Kiosk's WebView sometimes kept a captured
+       touch, so the first tap after a drag was lost and pages stopped scrolling until a reload. */
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+  /* Drag the progress bar to scrub: the fill and the time follow the finger, and the jump is sent once on release
+     (seeking on every move would make the speaker stutter). A plain tap seeks on release. */
+  _seekDragStart(e) {
+    const b = e.target.closest && e.target.closest('[data-a="seek"]');
+    const P = this._player;
+    if (!b || !P || (e.button != null && e.button !== 0)) return;
+    const d = +this._st(P).attributes.media_duration || 0;
+    if (!d) return;
+    const fill = b.querySelector('.progfill'), t = this.shadowRoot.querySelector('.t-pos');
+    const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
+    const x0 = e.clientX;
+    let moved = false, v = at(e);
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (!moved) { moved = true; this._seekDrag = true; b.classList.add('drag'); if (fill) fill.style.transition = 'none'; }
+      v = at(ev);
+      if (fill) fill.style.width = (v * 100) + '%';
+      if (t) t.textContent = fmt(v * d);
+    };
+    const end = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      if (!moved) {
+        /* a plain tap: seek here (not in the click handler, which the WebView sometimes doesn't send) */
+        if (ev.type === 'pointerup') { this._seekDragEnd = Date.now(); this._do(this._seek(P, at(ev) * d)); }
+        return;
+      }
+      b.classList.remove('drag');
+      this._seekDragEnd = Date.now();
+      if (ev.type !== 'pointerup') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
+      this._seek(P, v * d).catch(() => {}).finally(() => {
+        /* keep the bar where it was let go until the speaker reports the new position */
+        setTimeout(() => { this._seekDrag = false; if (fill) fill.style.transition = ''; this._sig = null; this._onHass(); }, 1200);
+      });
+    };
+    /* Listen on the window instead of capturing the pointer: Fully Kiosk's WebView sometimes kept a captured
+       touch, so the first tap after a drag was lost and pages stopped scrolling until a reload. */
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted(p = this._player) {
@@ -1702,7 +1746,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
-      if (this._view === 'now' && !this._volDrag) this._renderView();
+      if (this._view === 'now' && !this._volDrag && !this._seekDrag) this._renderView();
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
@@ -1715,7 +1759,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _tickProgress() {
-    if (!this._hass || this._view !== 'now') return;
+    if (!this._hass || this._view !== 'now' || this._seekDrag) return;
     const s = this._st(this._player); if (!s) return;
     const a = s.attributes, held = this._isPausedHere(this._player) && s.state !== 'paused';
     const dur = a.media_duration || (held && this._lastMeta && this._lastMeta.dur) || 0;
@@ -1883,6 +1927,14 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Music Assistant API call through mass_queue.send_command. mass_queue 1.0.0 returns { result } (older: { response })
      and fails with "expected a dictionary, but got NoneType" when MA answers nothing (sleep timer off, set commands);
      the command still ran, so that counts as an empty answer. */
+  /* Seek the way Music Assistant's own app does (player_queues/seek on the speaker's queue): Home Assistant's
+     media_seek goes through MA's player command, which some speakers (e.g. a FutureProof Satellite1) ignore. */
+  async _seek(P, pos) {
+    const s = this._st(P), q = s && s.attributes.active_queue;
+    pos = Math.max(0, Math.round(pos));
+    if (q && this._mqEntry) { try { await this._ma('player_queues/seek', { queue_id: q, position: pos }); return; } catch (e) { /* fall back to Home Assistant */ } }
+    return this._svc('media_player', 'media_seek', { seek_position: pos }, { entity_id: P });
+  }
   async _ma(command, data) {
     let r;
     try { r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command, data }, null, true); }
@@ -2545,6 +2597,8 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!b && this._fs) { this._setFs(false); return; }
     if (!b) return;
     if (this._suppressClick) { this._suppressClick = false; return; }
+    /* The click that ends a drag can land on another control (e.g. play/pause under the progress bar): ignore it. */
+    if (Date.now() - Math.max(this._seekDragEnd || 0, this._volDragEnd || 0) < 400) return;
     const a = b.dataset.a, P = this._player, H = this._hass;
     const tgt = { entity_id: P };
     switch (a) {
@@ -2579,7 +2633,8 @@ class MAEasyPlayerCard extends HTMLElement {
         if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
-      case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
+      case 'seek': if (Date.now() - (this._seekDragEnd || 0) < 350) break; /* the drag already seeked */
+        if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._seek(P, d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)))); } } break;
       case 'stopall': { this._lastMeta = null;
         const sc = this._config.stop_all_script;
         const p = sc && H.states[sc] ? this._svc('script', 'turn_on', {}, { entity_id: sc })
@@ -2599,7 +2654,7 @@ class MAEasyPlayerCard extends HTMLElement {
         else { this._lyricsOn = !this._lyricsOn; lsSet('maep.lyrics', this._lyricsOn); this._renderView(); }
         break;
       }
-      case 'lseek': if (P) this._do(this._svc('media_player', 'media_seek', { seek_position: Math.max(0, Math.round((+b.dataset.t - (Number(this._config.lyrics_offset) || 0)) * 10) / 10) }, tgt)); break;
+      case 'lseek': if (P) this._do(this._seek(P, +b.dataset.t - (Number(this._config.lyrics_offset) || 0))); break;
       case 'saveq': this._saveQueue(); break;
       case 'fs': this._setFs(true); break;
       case 'fsexit': this._setFs(false); break;
@@ -2652,7 +2707,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'fav': this._favToggle(); break;
       case 'libfav': { const v = this._view; this._libFav[v] = !this._libFav[v]; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
       case 'power': this._powerSet(b.dataset.e); break;
-      case 'skip': if (P) { const ss = this._st(P), d = +ss.attributes.media_duration || 0; let to = this._posNow(ss) + (+b.dataset.d); to = Math.max(0, d ? Math.min(d - 1, to) : to); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(to) }, tgt)); } break;
+      case 'skip': if (P) { const ss = this._st(P), d = +ss.attributes.media_duration || 0; let to = this._posNow(ss) + (+b.dataset.d); to = Math.max(0, d ? Math.min(d - 1, to) : to); this._do(this._seek(P, to)); } break;
       case 'transcript': this._trOn = !this._trOn; lsSet('maep.transcript', this._trOn); this._renderView(); break;
       case 'podtab': this._pod.tab = b.dataset.s; this._renderPods(); break;
       case 'podopen': this._openShow(b.dataset.id, b.dataset.p || 'library', b.dataset.n); break;
@@ -2773,7 +2828,9 @@ img.broken{display:none}
 .title{margin:0;font-size:52px;line-height:1.05;font-weight:600;color:#fff;overflow-wrap:anywhere}
 .artist{font-size:24px;color:rgba(236,240,255,.82)}
 .prog-wrap{display:flex;flex-direction:column;gap:8px;margin-right:var(--endpad,0px)}
-.prog{height:5px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;cursor:pointer;background-clip:content-box;padding:8px 0;box-sizing:content-box}
+.prog{height:5px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;cursor:pointer;background-clip:content-box;padding:8px 0;box-sizing:content-box;touch-action:none;transition:height .15s}
+.prog.drag{height:9px;margin:-2px 0}
+.prog.drag .progfill{background:linear-gradient(90deg,var(--g),var(--c))}
 .prog .progfill{background:rgba(236,240,255,.78)}
 .progfill,.volfill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--g),var(--c));transition:width .9s linear}
 .times{display:flex;justify-content:space-between;font-size:13px;color:rgba(226,232,255,.7)}
