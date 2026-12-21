@@ -1135,7 +1135,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   /* Group volume (thanks to badgerspoke, #4). When the selected speaker plays to a group, the main volume bar
    * and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute.
-   * Like the Easy Music app, the group uses Music Assistant's own group volume and group mute (through
+   * The group uses Music Assistant's own group volume and group mute (through
    * Music Assistant Queue Actions). Without it, or when a speaker sends its volume or mute elsewhere
    * (volume_entities, mute_scripts), the card moves every speaker by the same amount itself.
    * group_volume: false turns all of this off. */
@@ -2882,8 +2882,8 @@ class MAEasyPlayerCard extends HTMLElement {
   _onPress(e) {
     const t = e.target.closest && e.target.closest('[data-a="playitem"]');
     if (t && (e.button == null || e.button === 0)) {
-      /* Long-press a song, album, playlist, artist or station for Play / Shuffle / Play next / Add to queue / Favorite,
-         like the Easy Music app. Moving the finger (scrolling) cancels it. */
+      /* Long-press a song, album, playlist, artist or station for Play / Shuffle / Play next / Add to queue / Favorite.
+         Moving the finger (scrolling) cancels it. */
       clearTimeout(this._pressT);
       const x0 = e.clientX, y0 = e.clientY;
       const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); clearTimeout(this._pressT); };

@@ -38,7 +38,7 @@ A big release, mostly from @Schlichi83. Thank you!
 
 - **Color themes.** Pick the card's accent color under Layout and buttons → Color: green (as before), pink, blue, purple, orange or teal. Radio covers can also show the station's logo as a small badge. Thanks to @Schlichi83 (#12).
 - **Artist and album pages.** Tapping an artist shows all their albums, and tapping an album or playlist opens its song list. Each page has its own Play button, and the play button on a tile still plays right away. You can switch back to "tap plays it" under Advanced. Thanks to @Schlichi83 (#15, #17).
-- **Long-press menu.** Long-press (or right-click) a song, album, playlist, artist or station for Play, Shuffle, Play next, Add to queue and Add to favorites, like the Easy Music Player app.
+- **Long-press menu.** Long-press (or right-click) a song, album, playlist, artist or station for Play, Shuffle, Play next, Add to queue and Add to favorites.
 - **Recently heard.** When nothing is playing, Now Playing shows the artists, albums and playlists you played last, one tap away. Thanks to @Schlichi83 (#17).
 - **Swipe the cover** left for the next song, right for the previous one. Thanks to @Schlichi83 (#17).
 - **Back to Now Playing.** On wall tablets, the card can return to Now Playing after a set time without a touch (Advanced → Back to Now Playing). Thanks to @Schlichi83 (#17).
