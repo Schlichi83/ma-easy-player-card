@@ -3231,9 +3231,9 @@ const MAEP_STRINGS = {
     'Play next': 'Als Nächstes spielen', 'Add to queue': 'Zur Warteschlange hinzufügen', 'In your library · did you mean': 'In deiner Bibliothek · meintest du',
     'Nothing matches “{0}”.': 'Nichts gefunden für „{0}“.', 'Search didn’t work: {0}': 'Suche fehlgeschlagen: {0}',
     // speakers
-    'Playing on': 'Läuft auf', '{0} speakers': '{0} Lautsprecher', 'Save as one-tap group': 'Als Schnellgruppe speichern', 'Ungroup all': 'Alle trennen',
-    'One-tap groups:': 'Schnellgruppen:',
-    'Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.': 'Tipp: Gruppiere Lautsprecher und tippe dann auf „Als Schnellgruppe speichern“, um eine Taste dafür anzulegen. Lange drücken löscht eine gespeicherte Gruppe.',
+    'Playing on': 'Läuft auf', '{0} speakers': '{0} Lautsprecher', 'Save as one-tap group': 'Als Gruppe speichern', 'Ungroup all': 'Alle trennen',
+    'One-tap groups:': 'Gespeicherte Gruppen:',
+    'Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.': 'Tipp: Gruppiere Lautsprecher und tippe dann auf „Als Gruppe speichern“, um eine Taste dafür anzulegen. Lange drücken löscht eine gespeicherte Gruppe.',
     'Select a speaker to control it · Add to group it with {0}': 'Lautsprecher auswählen, um ihn zu steuern · „Hinzufügen“ gruppiert ihn mit {0}',
     'the current speaker': 'dem aktuellen Lautsprecher', 'Playing': 'Spielt', 'Paused': 'Pausiert', 'Asleep · wakes when you play': 'Schläft · wacht beim Abspielen auf',
     'Idle': 'Bereit', 'Controlling': 'Wird gesteuert', 'In this group': 'In dieser Gruppe', 'Grouped with {0}': 'Gruppiert mit {0}', 'Main': 'Haupt',
@@ -3241,7 +3241,7 @@ const MAEP_STRINGS = {
     'Turn {0} off': '{0} ausschalten', 'Turn {0} on': '{0} einschalten', 'On · tap to switch off': 'An · antippen zum Ausschalten', 'Off · tap to switch on': 'Aus · antippen zum Einschalten',
     'Select': 'Auswählen', 'Stopped': 'Gestoppt', 'Stopping all music': 'Alle Musik wird gestoppt', 'Ungrouped': 'Gruppe aufgelöst', 'Moving music to {0}': 'Musik wechselt zu {0}',
     'That group is set in the card config': 'Diese Gruppe ist in der Kartenkonfiguration festgelegt',
-    'Delete the one-tap group “{0}”?': 'Schnellgruppe „{0}“ löschen?', 'Name this group (e.g. "Downstairs")': 'Name der Gruppe (z. B. „Erdgeschoss“)',
+    'Delete the one-tap group “{0}”?': 'Gespeicherte Gruppe „{0}“ löschen?', 'Name this group (e.g. "Downstairs")': 'Name der Gruppe (z. B. „Erdgeschoss“)',
     // instant mix
     'Play a song first': 'Spiel zuerst einen Song', 'Instant mix needs the Music Assistant Queue Actions integration': 'Der Sofort-Mix braucht die Integration Music Assistant Queue Actions',
     'Building an instant mix from {0}…': 'Erstelle einen Sofort-Mix aus {0} …', 'Couldn’t find this song in Music Assistant, so no mix': 'Song in Music Assistant nicht gefunden, daher kein Mix',
@@ -3298,8 +3298,8 @@ const MAEP_STRINGS = {
     'Loading editor… If this stays, use “Show code editor”.': 'Lade Editor … Falls das so bleibt, nutze „Code-Editor anzeigen“.',
     'Kept as they are:': 'Bleiben unverändert:', 'and': 'und', 'Edit those with “Show code editor”.': 'Bearbeite sie mit „Code-Editor anzeigen“.',
     '{0} top button (chips)': '{0} obere Taste (chips)', '{0} top buttons (chips)': '{0} obere Tasten (chips)',
-    '{0} one-tap group (presets)': '{0} Schnellgruppe (presets)', '{0} one-tap groups (presets)': '{0} Schnellgruppen (presets)',
-    'Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.': 'Obere Tasten (<b>chips</b>) und gespeicherte Schnellgruppen (<b>presets</b>) lassen sich über „Code-Editor anzeigen“ hinzufügen. Schnellgruppen kannst du auch direkt in der Karte speichern.',
+    '{0} one-tap group (presets)': '{0} gespeicherte Gruppe (presets)', '{0} one-tap groups (presets)': '{0} gespeicherte Gruppen (presets)',
+    'Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.': 'Obere Tasten (<b>chips</b>) und gespeicherte Gruppen (<b>presets</b>) lassen sich über „Code-Editor anzeigen“ hinzufügen. Gruppen kannst du auch direkt in der Karte speichern.',
     // editor labels
     'Default speaker': 'Standard-Lautsprecher', 'Only show these speakers': 'Nur diese Lautsprecher zeigen', 'Hide these speakers': 'Diese Lautsprecher ausblenden',
     'Pin to the top of the speaker list': 'Oben in der Lautsprecherliste anheften', 'Never group these speakers': 'Diese Lautsprecher nie gruppieren',
