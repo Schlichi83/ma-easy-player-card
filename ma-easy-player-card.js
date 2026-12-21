@@ -2721,7 +2721,7 @@ img.broken{display:none}
 /* Medium width (e.g. a tablet's main column next to a sidebar): art and song info side by side on top,
    the transport buttons and volume across the full width below, so the space under the art gets used. */
 @container maep (min-width:701px) and (max-width:1100px){
-.wrap{flex-direction:row}.rail{width:104px;flex-direction:column;overflow-x:visible}.nav{min-width:0}
+.wrap{flex-direction:row}.rail{width:120px;flex-direction:column;overflow-x:visible}.nav{min-width:0}.nav span{white-space:nowrap}
 .np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
 .info{display:contents}
 /* .info no longer lifts its children above the blurred wash, so lift them here. */
