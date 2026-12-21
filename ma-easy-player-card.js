@@ -3188,7 +3188,9 @@ img.broken{display:none}
 .tile:hover .tplay{opacity:1}
 .tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.78);color:#fff;border:1px solid rgba(255,255,255,.13);box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .tile[data-t="album"] .tplay svg,.tile[data-t="playlist"] .tplay svg,.tile[data-t="artist"] .tplay svg{width:22px;height:22px;margin-left:2px}
-.tile[data-t="artist"] .img.round .tplay{right:12%;bottom:12%}
+/* round artist pictures: the picture itself is clipped round, so the play button can sit in the corner on top */
+.img.round:has(.tplay[data-a]){overflow:visible}.img.round:has(.tplay[data-a]) img{border-radius:50%}
+.tile[data-t="artist"] .img.round .tplay{right:2px;bottom:2px;z-index:1}
 .tname{font-size:15px;font-weight:600;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tsub{font-size:12px;color:var(--mut);padding:0 2px;margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .morewrap{display:flex;justify-content:center;padding:10px 0 20px}
