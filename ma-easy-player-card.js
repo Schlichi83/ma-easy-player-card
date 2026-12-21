@@ -568,6 +568,8 @@ class MAEasyPlayerCard extends HTMLElement {
     this._fsLong = !on;
     this._fs = on; this.classList.toggle('fs', on);
     if (on && this._queueOpen) { this._queueOpen = false; this._renderTray(); }
+    /* Full screen closes each speaker's volume list (it can push the cover off a phone screen); the button reopens it. */
+    if (on && this._gvKey) { this._gvKey = null; this._sig = null; if (this._view === 'now') this._renderView(); }
     requestAnimationFrame(() => this._alignEnds());
   }
   /* Go full screen after a stretch with no touches, only on Now Playing while music is playing. */
@@ -1103,18 +1105,57 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   _topKey() { return this._player + '|' + this._groupLabel() + '|' + (this._config.chips || []).map((c) => this._chipVis(c) + ':' + this._chipOn(c)).join(','); }
 
+  /* The middle layout (cover and title on top, controls across below) is only used when the card is
+   * 701–1100 px wide and tall enough for it. Short, wide screens (e.g. a 960 × 600 tablet) keep the cover
+   * beside the controls. Decided once per card size, so the layout change can't flip it back and forth. */
+  _midFit() {
+    const r = this.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+    if (!w || (this._midW === w && this._midH === h)) return;
+    this._midW = w; this._midH = h;
+    const on = w >= 701 && w <= 1100 && h >= 660 && h >= 0.75 * (w - 140);
+    if (on !== this.classList.contains('mid')) this.classList.toggle('mid', on);
+  }
+  /* On a short screen the open speaker list can push the song title up under the Lyrics / Up next buttons:
+   * shorten the list (it scrolls) until the title clears them. */
+  _gvFit() {
+    const R = this.shadowRoot, gv = R.querySelector('.gvols'), t = R.querySelector('.titles'), nb = R.querySelector('.npbtns');
+    if (!gv || !t || !nb || this._fs) return;
+    gv.style.maxHeight = '';
+    /* Only when the buttons sit above the title (on phones and upright tablets they come after the list). */
+    if (nb.getBoundingClientRect().top > t.getBoundingClientRect().top) return;
+    const over = nb.getBoundingClientRect().bottom + 10 - t.getBoundingClientRect().top;
+    if (over > 0) gv.style.maxHeight = Math.max(70, gv.clientHeight - over) + 'px';
+  }
+  /* Phone layout on a tablet held upright (card 520–700 px wide): a full-width cover is so tall that the
+   * volume row ends up below the screen. Shrink the cover just enough for everything to fit; phones keep it full width. */
+  _artFit() {
+    const art = this.shadowRoot.querySelector('.np > .art');
+    if (!art) return;
+    const r = this.getBoundingClientRect(), w = r.width;
+    if (w < 520 || w > 700 || this._view !== 'now') { if (art.style.maxWidth) art.style.maxWidth = ''; return; }
+    /* Fit down to the bottom of the main volume row (the buttons below it may scroll). */
+    const vr = this.shadowRoot.querySelector('.volrow'); if (!vr) return;
+    const ah = art.getBoundingClientRect().height, other = vr.getBoundingClientRect().bottom - r.top - ah;
+    const top = Math.max(0, r.top + (window.scrollY || 0));
+    const cap = Math.max(240, Math.floor(window.innerHeight - top - other - 16));
+    const want = cap < art.parentNode.clientWidth ? cap + 'px' : '';
+    if (art.style.maxWidth !== want) { art.style.maxWidth = want; art.style.marginInline = want ? 'auto' : ''; }
+  }
   /* End the progress and volume bars just left of the "Stop all music" button. */
   _alignEnds() {
+    this._midFit();
     const sa = this.shadowRoot.querySelector('[data-a="stopall"]'), inf = this.shadowRoot.querySelector('.info');
     if (!sa || !inf) return;
     const ir = inf.getBoundingClientRect(), d = Math.round(ir.right - sa.getBoundingClientRect().left + 12);
     inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 ? d : 0) + 'px');
+    this._gvFit();
+    this._artFit();
   }
 
   _renderView() {
     const v = this._view, el = this._$('.view');
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
-    if (v === 'now') el.innerHTML = this._htmlNow();
+    if (v === 'now') { el.innerHTML = this._htmlNow(); requestAnimationFrame(() => { this._gvFit(); this._artFit(); }); }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
@@ -1382,16 +1423,16 @@ class MAEasyPlayerCard extends HTMLElement {
           ${kind ? `<button class="sq sm" data-a="skip" data-d="30" aria-label="${T_('Ahead 30 seconds')}" title="${T_('Ahead 30 seconds')}">${I.fwd30}</button>` : `<button class="sq sm ${rep !== 'off' && !live ? 'lit' : ''}${dim}" data-a="repeat" aria-label="${T_('Repeat')} ${rep}">${I.repeat}${rep === 'one' && !live ? '<i class="one">1</i>' : ''}</button>`}
           <button class="sq sm stopbtn" data-a="stop" aria-label="${T_('Stop')}">${I.stop}</button>
         </div>
-        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="${T_('Sleep timer')}${this._sleepLeft() ? ', ' + T_('{0} min left', this._sleepLeft()) : ''}" title="${T_('Sleep timer')}">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="${this._eqLit() ? T_('Sound (equalizer on)') : T_('Sound (equalizer off)')}" title="${T_('Sound')}">${I.eq}</button>` : ''}${gRows.length ? `<button class="volico groupico ${gOpen ? 'lit' : ''}" data-a="gvols" aria-expanded="${gOpen}" aria-label="${gOpen ? 'Hide' : 'Show'} each speaker's volume" title="Each speaker's volume">${I.group}</button>` : ''}<button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${mainMuted ? T_('Unmute') : T_('Mute')}${gRows.length ? ' the group' : ''}">${mainMuted ? I.volumeOff : I.volume}</button>
-          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${T_('Volume down')}">−</button>
-          <div class="volcol"><div class="vol" data-a="volset" aria-label="${gRows.length ? 'Group volume' : 'Volume'}"><div class="volfill" style="width:${vol}%"></div></div></div>
-          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${T_('Volume up')}">+</button>
+        <div class="volrow">${this._sleepShow() ? `<button class="volico sleepico ${this._sleepLeft() ? 'lit' : ''}" data-a="sleep" aria-label="${T_('Sleep timer')}${this._sleepLeft() ? ', ' + T_('{0} min left', this._sleepLeft()) : ''}" title="${T_('Sleep timer')}">${I.moon}${this._sleepLeft() ? `<span class="sleepmin">${this._sleepLeft()}</span>` : ''}</button>` : ''}${this._eqShow() ? `<button class="volico eqico ${this._eqLit() ? 'lit' : ''}" data-a="eq" aria-label="${this._eqLit() ? T_('Sound (equalizer on)') : T_('Sound (equalizer off)')}" title="${T_('Sound')}">${I.eq}</button>` : ''}${gRows.length ? `<button class="volico groupico ${gOpen ? 'lit' : ''}" data-a="gvols" aria-expanded="${gOpen}" aria-label="${gOpen ? T_("Hide each speaker's volume") : T_("Show each speaker's volume")}" title="${T_("Each speaker's volume")}">${I.group}</button>` : ''}<button class="volico ${mainMuted ? 'muted' : ''}" data-a="mute" aria-label="${gRows.length ? (mainMuted ? T_('Unmute the group') : T_('Mute the group')) : (mainMuted ? T_('Unmute') : T_('Mute'))}">${mainMuted ? I.volumeOff : I.volume}</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" aria-label="${gRows.length ? T_('Group volume down') : T_('Volume down')}">−</button>
+          <div class="volcol"><div class="vol" data-a="volset" aria-label="${gRows.length ? T_('Group volume') : T_('Volume')}"><div class="volfill" style="width:${vol}%"></div></div></div>
+          <button class="sq sm txt" data-a="vol" data-d="1" aria-label="${gRows.length ? T_('Group volume up') : T_('Volume up')}">+</button>
         </div>${gOpen ? `<div class="gvols">${gRows.map((x) => `
         <div class="volrow vol2 gvol"><span class="vlbl" title="${esc(x.label)}">${esc(x.label)}</span>
-          <button class="volico gmute ${x.muted ? 'muted' : ''}" data-a="mute" data-member="${esc(x.member)}" aria-label="${x.muted ? 'Unmute' : 'Mute'} ${esc(x.label)}">${x.muted ? I.volumeOff : I.volume}</button>
-          <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume down">−</button>
-          <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume"><div class="volfill" style="width:${x.vol}%"></div></div></div>
-          <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume up">+</button>
+          <button class="volico gmute ${x.muted ? 'muted' : ''}" data-a="mute" data-member="${esc(x.member)}" aria-label="${esc(x.muted ? T_('Unmute {0}', x.label) : T_('Mute {0}', x.label))}">${x.muted ? I.volumeOff : I.volume}</button>
+          <button class="sq sm txt" data-a="vol" data-d="-1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume down', x.label))}">−</button>
+          <div class="volcol"><div class="vol" data-a="volset" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume', x.label))}"><div class="volfill" style="width:${x.vol}%"></div></div></div>
+          <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(T_('{0} volume up', x.label))}">+</button>
           <span class="gpct">${x.vol}</span>
         </div>`).join('')}</div>` : ''}${this._extraVols().map((x) => `
         <div class="volrow vol2"><span class="vlbl">${esc(x.label)}</span>
@@ -2713,7 +2754,7 @@ img.broken{display:none}
 .sq.txt{font-size:30px;font-weight:500;color:#fff}
 .sq .one{position:absolute;right:7px;bottom:5px;font-style:normal;font-size:11px;font-weight:700}
 .stopbtn{border-color:rgba(248,113,113,.5);background:rgba(248,113,113,.14)}.stopbtn svg{width:26px;height:26px}
-.bigplay{width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 30% 22%,#BBF7D0 0%,#4ADE80 55%,#15803D 100%);color:#06120A;display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px -6px var(--g)}
+.bigplay{flex:none;width:124px;height:124px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 30% 22%,#BBF7D0 0%,#4ADE80 55%,#15803D 100%);color:#06120A;display:flex;align-items:center;justify-content:center;box-shadow:0 0 34px -6px var(--g)}
 .bigplay svg{width:56px;height:56px}
 .volrow{display:flex;align-items:center;gap:14px;margin-right:var(--endpad,0px)}
 .volcol{flex:1;display:flex;flex-direction:column;gap:6px}
@@ -2727,7 +2768,7 @@ img.broken{display:none}
 .vbub{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);min-width:40px;padding:4px 8px;border-radius:10px;background:rgba(10,12,22,.92);border:1px solid rgba(139,233,255,.45);color:#fff;font-size:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none;z-index:3}
 .gvols{display:flex;flex-direction:column;gap:12px;max-height:clamp(120px,26vh,260px);overflow-y:auto;padding:20px 0 2px;margin-top:-16px;margin-right:var(--endpad,0px)}
 .gvols .vol2{margin-top:0;gap:10px;margin-right:0}
-.gvol .vlbl{flex:0 1 26%;min-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
+.gvol .vlbl{flex:0 1 26%;min-width:64px;overflow:hidden;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;letter-spacing:.04em}
 .gvol .vol{height:12px}
 .volico.gmute svg{width:22px;height:22px}
 @media (max-width:700px){.gvols{max-height:none;overflow:visible}}
@@ -2905,11 +2946,11 @@ img.broken{display:none}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(74,222,128,.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.bad{border-color:rgba(248,113,113,.6)}
-@container maep (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
+@container maep (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:clamp(6px,1.1cqw,12px);flex-wrap:nowrap}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
 /* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
 @container maep (min-width:901px){@supports (width:1cqw){
 .np{container-type:size}
-.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
+.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh,calc(100cqw - 474px))}
 :host(.fs) .art,:host(.display) .art{--artmax:60cqw}
 }}
 @container maep (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
@@ -2917,17 +2958,18 @@ img.broken{display:none}
 /* Medium width (e.g. a tablet's main column next to a sidebar): art and song info side by side on top,
    the transport buttons and volume across the full width below, so the space under the art gets used. */
 @container maep (min-width:701px) and (max-width:1100px){
-.wrap{flex-direction:row}.rail{width:120px;flex-direction:column;overflow-x:visible}.nav{min-width:0}.nav span{white-space:nowrap}
-.np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
-.info{display:contents}
+:host(.mid) .wrap{flex-direction:row}:host(.mid) .rail{width:120px;flex-direction:column;overflow-x:visible}:host(.mid) .nav{min-width:0}:host(.mid) .nav span{white-space:nowrap}
+:host(.mid) .np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
+:host(.mid) .info{display:contents}
 /* .info no longer lifts its children above the blurred wash, so lift them here. */
-.titles,.prog-wrap,.ctrls,.volrow{position:relative;z-index:1}
-.art{grid-column:1;grid-row:1/3;align-self:end;width:min(40cqw,380px);max-width:none;height:auto}
-.titles{grid-column:2;grid-row:1;align-self:end;margin-top:0;padding-right:0}
-.title{font-size:32px}
-.prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
-.ctrls,.volrow{grid-column:1/-1;margin-right:0}
-.ctrls{justify-content:center;flex-wrap:nowrap}
+:host(.mid) .titles,:host(.mid) .prog-wrap,:host(.mid) .ctrls,:host(.mid) .volrow{position:relative;z-index:1}
+:host(.mid) .art{grid-column:1;grid-row:1/3;align-self:end;width:min(40cqw,380px);max-width:none;height:auto}
+:host(.mid) .titles{grid-column:2;grid-row:1;align-self:end;margin-top:0;padding-right:0}
+:host(.mid) .title{font-size:32px}
+:host(.mid) .prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
+:host(.mid) .ctrls,:host(.mid) .volrow{grid-column:1/-1;margin-right:0}
+:host(.mid) .ctrls{justify-content:center;flex-wrap:nowrap}
+:host(.mid) .gvols{grid-column:1/-1;margin-right:0;position:relative;z-index:1}
 }
 @media (max-width:700px){:host{height:auto}}
 @container maep (max-width:700px){
@@ -3165,7 +3207,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     const perSpeaker = (name, title, sel) => ({ type: 'expandable', name, title, icon: 'mdi:speaker',
       schema: sp.length ? sp.map((s) => ({ name: s.e, label: s.n, selector: sel })) : [] });
     const out = [
-      { type: 'expandable', name: 'maep_speakers', flatten: true, expanded: true, title: T_('Speakers'), icon: 'mdi:speaker-multiple', schema: [
+      { type: 'expandable', name: 'maep_speakers', flatten: true, title: T_('Speakers'), icon: 'mdi:speaker-multiple', schema: [
         { name: 'entity', selector: mp },
         { name: 'include', selector: mpMany },
         { name: 'exclude', selector: mpMany },
@@ -3300,6 +3342,11 @@ class MAEasyPlayerCardEditor extends HTMLElement {
 /* German. Keys are the English texts used in the card; see T_() at the top of this file. */
 const MAEP_STRINGS = {
   de: {
+    'Group volume': 'Gruppenlautstärke', 'Volume': 'Lautstärke', 'Group volume down': 'Gruppe leiser', 'Group volume up': 'Gruppe lauter',
+    'Mute the group': 'Gruppe stummschalten', 'Unmute the group': 'Gruppe wieder laut', "Each speaker's volume": 'Lautstärke der einzelnen Lautsprecher',
+    "Show each speaker's volume": 'Lautstärke der einzelnen Lautsprecher zeigen', "Hide each speaker's volume": 'Lautstärke der einzelnen Lautsprecher ausblenden',
+    'Mute {0}': '{0} stummschalten', 'Unmute {0}': '{0} wieder laut', '{0} volume': 'Lautstärke {0}',
+    'Group volume (grouped speakers: one bar for the group, a button for each speaker)': 'Gruppenlautstärke (gruppierte Lautsprecher: ein Regler für die Gruppe, eine Taste für die einzelnen Lautsprecher)',
     // navigation and titles
     'Now Playing': 'Läuft gerade', 'Discover': 'Entdecken', 'Playlists': 'Playlists', 'Artists': 'Künstler', 'Albums': 'Alben',
     'Radio': 'Radio', 'Radio stations': 'Radiosender', 'Podcasts': 'Podcasts', 'Search': 'Suche', 'Speakers': 'Lautsprecher', 'Home': 'Start',
