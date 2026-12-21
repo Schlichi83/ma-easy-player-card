@@ -997,7 +997,8 @@ class MAEasyPlayerCard extends HTMLElement {
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
     const end = () => {
-      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); b.removeEventListener('lostpointercapture', end);
+      try { if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
       if (fill) fill.style.transition = '';
@@ -1005,7 +1006,7 @@ class MAEasyPlayerCard extends HTMLElement {
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
     try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
   }
   /* Drag the progress bar to scrub: the fill and the time follow the finger, and the jump is sent once on release
      (seeking on every move would make the speaker stutter). A plain tap still seeks via the click handler. */
@@ -1027,18 +1028,19 @@ class MAEasyPlayerCard extends HTMLElement {
       if (t) t.textContent = fmt(v * d);
     };
     const end = (ev) => {
-      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); b.removeEventListener('lostpointercapture', end);
+      try { if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       if (!moved) return; /* a plain tap: the click handler seeks */
       b.classList.remove('drag');
       this._seekDragEnd = Date.now();
-      if (ev.type === 'pointercancel') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
+      if (ev.type !== 'pointerup') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
       this._seek(P, v * d).catch(() => {}).finally(() => {
         /* keep the bar where it was let go until the speaker reports the new position */
         setTimeout(() => { this._seekDrag = false; if (fill) fill.style.transition = ''; this._sig = null; this._onHass(); }, 1200);
       });
     };
     try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted() {
