@@ -585,14 +585,14 @@ class MAEasyPlayerCard extends HTMLElement {
     this._player = (okSaved ? saved : null) || this._config.entity || null;
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>${CSS}</style>
-      <div class="wrap">
+      <div class="box"><div class="wrap">
         <nav class="rail" aria-label="Music sections"></nav>
         <div class="main">
           <div class="top"></div>
           <div class="view"></div>
           <div class="mini"></div>
         </div>
-      </div>
+      </div></div>
       <div class="toast" role="status"></div>`;
     this._$ = (s) => root.querySelector(s);
     if (this._config.this_device) maepTD().on(() => this._onTd());
@@ -2463,6 +2463,9 @@ const CSS = `
 button{font-family:inherit;cursor:pointer;color:inherit}
 button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
 svg{display:block}
+/* The layout follows the card's own width (container queries on .box), not the screen's, so it also fits
+   next to other cards, e.g. in the main column of a sidebar view. */
+.box{container:maep/inline-size;height:100%}
 .wrap{display:flex;gap:20px;height:100%;min-height:var(--maep-minh,640px);font-family:Outfit,Inter,system-ui,sans-serif;color:var(--tx)}
 .rail{flex:none;width:128px;display:flex;flex-direction:column;gap:10px;padding:14px 12px;border-radius:30px;background:var(--glass);border:var(--bd)}
 .spacer{flex:1}
@@ -2698,25 +2701,40 @@ img.broken{display:none}
 .lyrmsg{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:20px;color:var(--mut)}
 .lyrbtn svg{color:var(--c)}
 .qbtn.lit{border-color:rgba(74,222,128,.65);background:rgba(74,222,128,.24)}
-@media (max-width:1400px){.ll{font-size:30px}.lyrin{gap:16px}}
+@container maep (max-width:1400px){.ll{font-size:30px}.lyrin{gap:16px}}
 /* Full screen on tablets: the art grows, so keep all transport buttons on one row. */
 :host(.fs) .ctrls{flex-wrap:nowrap}
-@media (min-width:701px) and (max-width:1400px){:host(.fs) .ctrls{gap:10px}:host(.fs) .sq.sm{width:48px;height:48px;border-radius:16px}:host(.fs) .sq.sm svg{width:21px;height:21px}:host(.fs) .sq.md{width:60px;height:60px;border-radius:20px}:host(.fs) .sq.md svg{width:27px;height:27px}:host(.fs) .bigplay{width:86px;height:86px}:host(.fs) .bigplay svg{width:38px;height:38px}:host(.fs) .stopbtn svg{width:18px;height:18px}}
-@media (max-width:700px){.ll{font-size:19px}.lyrin{gap:12px}.lyrbox{padding:0 16px}}
+@container maep (min-width:701px) and (max-width:1400px){:host(.fs) .ctrls{gap:10px}:host(.fs) .sq.sm{width:48px;height:48px;border-radius:16px}:host(.fs) .sq.sm svg{width:21px;height:21px}:host(.fs) .sq.md{width:60px;height:60px;border-radius:20px}:host(.fs) .sq.md svg{width:27px;height:27px}:host(.fs) .bigplay{width:86px;height:86px}:host(.fs) .bigplay svg{width:38px;height:38px}:host(.fs) .stopbtn svg{width:18px;height:18px}}
+@container maep (max-width:700px){.ll{font-size:19px}.lyrin{gap:12px}.lyrbox{padding:0 16px}}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(74,222,128,.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.bad{border-color:rgba(248,113,113,.6)}
-@media (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
+@container maep (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
 /* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
-@media (min-width:901px){@supports (width:1cqw){
+@container maep (min-width:901px){@supports (width:1cqw){
 .np{container-type:size}
 .art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
 :host(.fs) .art,:host(.display) .art{--artmax:60cqw}
 }}
-@media (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
-@media (max-width:900px){.wrap{flex-direction:column}.rail{width:auto;flex-direction:row;overflow-x:auto}.nav{min-width:84px}.spacer{display:none}.np{padding:24px;flex-wrap:wrap}.art{align-self:auto;width:100%;max-width:100%}.titles{padding-right:0;margin-top:56px}.title{font-size:32px}.spk{grid-template-columns:1fr}}
-@media (max-width:700px){
-:host{height:auto}
+@container maep (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
+@container maep (max-width:900px){.wrap{flex-direction:column}.rail{width:auto;flex-direction:row;overflow-x:auto}.nav{min-width:84px}.spacer{display:none}.np{padding:24px;flex-wrap:wrap}.art{align-self:auto;width:100%;max-width:100%}.titles{padding-right:0;margin-top:56px}.title{font-size:32px}.spk{grid-template-columns:1fr}}
+/* Medium width (e.g. a tablet's main column next to a sidebar): art and song info side by side on top,
+   the transport buttons and volume across the full width below, so the space under the art gets used. */
+@container maep (min-width:701px) and (max-width:1100px){
+.wrap{flex-direction:row}.rail{width:104px;flex-direction:column;overflow-x:visible}.nav{min-width:0}
+.np{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;align-content:center;column-gap:26px;row-gap:20px;padding:78px 26px 24px;container-type:normal}
+.info{display:contents}
+/* .info no longer lifts its children above the blurred wash, so lift them here. */
+.titles,.prog-wrap,.ctrls,.volrow{position:relative;z-index:1}
+.art{grid-column:1;grid-row:1/3;align-self:end;width:min(40cqw,380px);max-width:none;height:auto}
+.titles{grid-column:2;grid-row:1;align-self:end;margin-top:0;padding-right:0}
+.title{font-size:32px}
+.prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
+.ctrls,.volrow{grid-column:1/-1;margin-right:0}
+.ctrls{justify-content:center;flex-wrap:nowrap}
+}
+@media (max-width:700px){:host{height:auto}}
+@container maep (max-width:700px){
 .wrap{flex-direction:column;gap:12px;min-height:0;height:auto}
 .rail{width:auto;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:6px;gap:6px;border-radius:20px}
 .rail [data-v="speakers"]{display:none}
@@ -2807,7 +2825,7 @@ img.broken{display:none}
 .askhint{white-space:pre-line}
 .who{display:block;font-size:.5em;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#86EFAC;margin-bottom:2px}
 .lyrbox.tr .ll{font-size:24px}
-@media (max-width:700px){
+@container maep (max-width:700px){
 .favbtn{width:44px;height:44px;margin-top:0}.favbtn svg{width:22px;height:22px}
 .pshow{flex-direction:column;align-items:flex-start;padding:14px;gap:14px}
 .pimg{width:120px;height:120px}
