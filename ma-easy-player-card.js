@@ -613,6 +613,7 @@ class MAEasyPlayerCard extends HTMLElement {
       e.preventDefault(); clearTimeout(this._searchT); this._remember(e.target.value); e.target.blur(); this._runSearch();
     });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
+    root.addEventListener('pointerdown', (e) => this._volDragStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
@@ -948,6 +949,36 @@ class MAEasyPlayerCard extends HTMLElement {
     nv = Math.min(1, Math.max(0, nv));
     if (e.startsWith('input_number.')) { const a = (this._st(e) || { attributes: {} }).attributes, lo = +a.min || 0, hi = +a.max || 100, st = +a.step || 1; return this._svc('input_number', 'set_value', { value: Math.round((lo + nv * (hi - lo)) / st) * st }, { entity_id: e }); }
     return this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: e });
+  }
+  /* Drag the volume bar: the fill follows the finger, the volume is sent while dragging (at most every 300 ms)
+     and once more on release. The Now Playing view isn't redrawn during the drag, so the bar stays under the finger. */
+  _volDragStart(e) {
+    const b = e.target.closest && e.target.closest('[data-a="volset"]');
+    const P = this._player;
+    if (!b || !P || (e.button != null && e.button !== 0)) return;
+    const ent = b.dataset.ve || this._volEnt(P) || P, fill = b.querySelector('.volfill');
+    const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
+    const x0 = e.clientX;
+    let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null;
+    const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); this._volSet(ent, v).catch(() => {}); };
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
+      v = at(ev);
+      if (fill) fill.style.width = Math.round(v * 100) + '%';
+      const wait = 150 - (Date.now() - sentAt);
+      if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
+    };
+    const end = () => {
+      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+      if (!moved) return; /* a plain tap: the click handler sets the volume */
+      send();
+      if (fill) fill.style.transition = '';
+      this._volDrag = false; this._volDragEnd = Date.now();
+      setTimeout(() => { this._sig = null; this._onHass(); }, 800);
+    };
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted() {
@@ -1514,7 +1545,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
-      if (this._view === 'now') this._renderView();
+      if (this._view === 'now' && !this._volDrag) this._renderView();
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
@@ -2359,7 +2390,8 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
         if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
-      case 'volset': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
+      case 'volset': if (Date.now() - (this._volDragEnd || 0) < 350) break; /* the drag already set it */
+        if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
@@ -2563,7 +2595,7 @@ img.broken{display:none}
 .bigplay svg{width:56px;height:56px}
 .volrow{display:flex;align-items:center;gap:14px;margin-right:var(--endpad,0px)}
 .volcol{flex:1;display:flex;flex-direction:column;gap:6px}
-.vol{height:16px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer}
+.vol{height:16px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;cursor:pointer;touch-action:none}
 .vollbl{font-size:14px;color:rgba(226,232,255,.7)}
 .volico{flex:none;display:flex;align-items:center;justify-content:center;padding:6px;margin:-6px;border:none;background:transparent;border-radius:12px;color:rgba(236,240,255,.8)}.volico.muted{color:var(--r)}.volico svg{width:30px;height:30px}
 .vlbl{flex:none;min-width:30px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(226,232,255,.7);line-height:1.1}
