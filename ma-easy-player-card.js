@@ -604,6 +604,7 @@ class MAEasyPlayerCard extends HTMLElement {
     });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
     root.addEventListener('pointerdown', (e) => this._volDragStart(e));
+    root.addEventListener('pointerdown', (e) => this._seekDragStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
@@ -958,6 +959,39 @@ class MAEasyPlayerCard extends HTMLElement {
       if (fill) fill.style.transition = '';
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
+    };
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  }
+  /* Drag the progress bar to scrub: the fill and the time follow the finger, and the jump is sent once on release
+     (seeking on every move would make the speaker stutter). A plain tap still seeks via the click handler. */
+  _seekDragStart(e) {
+    const b = e.target.closest && e.target.closest('[data-a="seek"]');
+    const P = this._player;
+    if (!b || !P || (e.button != null && e.button !== 0)) return;
+    const d = +this._st(P).attributes.media_duration || 0;
+    if (!d) return;
+    const fill = b.querySelector('.progfill'), t = this.shadowRoot.querySelector('.t-pos');
+    const at = (ev) => { const r = b.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / (r.width || 1))); };
+    const x0 = e.clientX;
+    let moved = false, v = at(e);
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+      if (!moved) { moved = true; this._seekDrag = true; b.classList.add('drag'); if (fill) fill.style.transition = 'none'; }
+      v = at(ev);
+      if (fill) fill.style.width = (v * 100) + '%';
+      if (t) t.textContent = fmt(v * d);
+    };
+    const end = (ev) => {
+      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
+      if (!moved) return; /* a plain tap: the click handler seeks */
+      b.classList.remove('drag');
+      this._seekDragEnd = Date.now();
+      if (ev.type === 'pointercancel') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
+      this._svc('media_player', 'media_seek', { seek_position: Math.round(v * d) }, { entity_id: P }).catch(() => {}).finally(() => {
+        /* keep the bar where it was let go until the speaker reports the new position */
+        setTimeout(() => { this._seekDrag = false; if (fill) fill.style.transition = ''; this._sig = null; this._onHass(); }, 1200);
+      });
     };
     try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
@@ -1527,7 +1561,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
-      if (this._view === 'now' && !this._volDrag) this._renderView();
+      if (this._view === 'now' && !this._volDrag && !this._seekDrag) this._renderView();
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
@@ -1540,7 +1574,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _tickProgress() {
-    if (!this._hass || this._view !== 'now') return;
+    if (!this._hass || this._view !== 'now' || this._seekDrag) return;
     const s = this._st(this._player); if (!s) return;
     const a = s.attributes, held = this._isPausedHere(this._player) && s.state !== 'paused';
     const dur = a.media_duration || (held && this._lastMeta && this._lastMeta.dur) || 0;
@@ -2359,7 +2393,8 @@ class MAEasyPlayerCard extends HTMLElement {
         if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
         if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
-      case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
+      case 'seek': if (Date.now() - (this._seekDragEnd || 0) < 350) break; /* the drag already seeked */
+        if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
       case 'stopall': { this._lastMeta = null;
         const sc = this._config.stop_all_script;
         const p = sc && H.states[sc] ? this._svc('script', 'turn_on', {}, { entity_id: sc })
@@ -2544,7 +2579,9 @@ img.broken{display:none}
 .title{margin:0;font-size:52px;line-height:1.05;font-weight:600;color:#fff;overflow-wrap:anywhere}
 .artist{font-size:24px;color:rgba(236,240,255,.82)}
 .prog-wrap{display:flex;flex-direction:column;gap:8px;margin-right:var(--endpad,0px)}
-.prog{height:5px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;cursor:pointer;background-clip:content-box;padding:8px 0;box-sizing:content-box}
+.prog{height:5px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;cursor:pointer;background-clip:content-box;padding:8px 0;box-sizing:content-box;touch-action:none;transition:height .15s}
+.prog.drag{height:9px;margin:-2px 0}
+.prog.drag .progfill{background:linear-gradient(90deg,var(--g),var(--c))}
 .prog .progfill{background:rgba(236,240,255,.78)}
 .progfill,.volfill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--g),var(--c));transition:width .9s linear}
 .times{display:flex;justify-content:space-between;font-size:13px;color:rgba(226,232,255,.7)}
