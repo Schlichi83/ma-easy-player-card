@@ -2696,7 +2696,12 @@ class MAEasyPlayerCard extends HTMLElement {
       const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); clearTimeout(this._pressT); };
       const mv = (ev) => { if (Math.abs(ev.clientX - x0) > 10 || Math.abs(ev.clientY - y0) > 10) off(); };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off);
-      this._pressT = setTimeout(() => { off(); this._suppressClick = true; this._itemMenu(t); }, 550);
+      this._pressT = setTimeout(() => {
+        off(); this._itemMenu(t);
+        /* Swallow only the click that ends this press; it may land on the menu instead, so don't let it linger. */
+        this._suppressClick = true;
+        window.addEventListener('pointerup', () => setTimeout(() => { this._suppressClick = false; }, 80), { once: true });
+      }, 550);
       return;
     }
     const b = e.target.closest && e.target.closest('[data-a="preset"]');
