@@ -560,7 +560,7 @@ class MAEasyPlayerCard extends HTMLElement {
   connectedCallback() {
     if (this._preview) this._pvFit();
     this._lastTouch = Date.now();
-    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
+    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); this._radioStaleTick(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
   }
 
@@ -582,6 +582,14 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   /* Go full screen after a stretch with no touches, only on Now Playing while music is playing. */
   _checkIdle() {
+    /* return_to_now: after this many seconds without a touch, go back from any other page (and close Up next)
+       to Now Playing. Meant for wall tablets; off by default. */
+    const rt = Math.max(0, Number(this._config && this._config.return_to_now) || 0);
+    if (this._built && rt && (this._view !== 'now' || this._queueOpen) && Date.now() - (this._lastTouch || 0) >= rt * 1000) {
+      this._lastTouch = Date.now();
+      const tray = this._queueOpen; this._queueOpen = false;
+      if (this._view !== 'now') { this._view = 'now'; this._renderAll(); } else if (tray) this._renderTray();
+    }
     /* Music stopped (not paused) for 3 seconds: leave full screen. Not a hand exit, so the next song uses the short wait. */
     if (this._built && this._fs) {
       const cur = this._st(this._player), stopped = (!cur || ['idle', 'off', 'unavailable', 'standby'].includes(cur.state) || this._stoppedHere(this._player)) && !this._isPausedHere(this._player);
@@ -650,7 +658,9 @@ class MAEasyPlayerCard extends HTMLElement {
     });
     root.addEventListener('pointerdown', (e) => this._volDragStart(e));
     root.addEventListener('pointerdown', (e) => this._seekDragStart(e));
+    root.addEventListener('pointerdown', (e) => this._swipeStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
+    root.addEventListener('keydown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => this._alignEnds()); this._ro.observe(this); }
@@ -948,7 +958,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderRail() {
-    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${(this._view === 'artist' ? this._artistFrom : this._view) === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
+    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${this._navOf() === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
     const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="${T_('Home')}">${I.home}<span>${T_('Home')}</span></button><div class="raildiv"></div>` : '';
     this._$('.rail').innerHTML = home + nav;
   }
@@ -960,7 +970,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderTop() {
-    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
+    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : this._view === 'album' ? T_(this._album && this._album.kind === 'playlist' ? 'Playlist' : 'Album') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
     this._$('.top').innerHTML = `
       <h2 class="vtitle">${esc(title)}</h2>
       <div class="topbtns">
@@ -1067,6 +1077,47 @@ class MAEasyPlayerCard extends HTMLElement {
     };
     /* Listen on the window instead of capturing the pointer: Fully Kiosk's WebView sometimes kept a captured
        touch, so the first tap after a drag was lost and pages stopped scrolling until a reload. */
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  }
+  /* Swipe the cover on Now Playing: left for the next track, right for the previous one (cover_swipe: false
+     turns it off). The cover follows the finger; the jump happens on release past a quarter of its width. */
+  _swipeStart(e) {
+    if (this._view !== 'now' || this._config.cover_swipe === false || this._config.display_only) return;
+    const art = e.target.closest && e.target.closest('.art');
+    if (!art || art.classList.contains('lyr') || (e.button != null && e.button !== 0)) return;
+    const P = this._player, m = this._lastMeta;
+    if (!P || !m || m.live || m.player !== P) return;
+    const x0 = e.clientX, y0 = e.clientY, w = art.getBoundingClientRect().width || 1;
+    let mode = null, dx = 0;
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      dx = ev.clientX - x0; const dy = ev.clientY - y0;
+      if (!mode) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+        if (mode === 'x') { this._swiping = true; art.style.transition = 'none'; }
+      }
+      if (mode !== 'x') return;
+      art.style.transform = `translateX(${dx}px) rotate(${(dx / w) * 6}deg)`;
+      art.style.opacity = String(1 - Math.min(0.5, (Math.abs(dx) / w) * 0.6));
+    };
+    const end = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      if (mode !== 'x') return;
+      this._swipeEnd = Date.now();
+      const go = ev.type === 'pointerup' && Math.abs(dx) > w * 0.25, left = dx < 0;
+      art.style.transition = 'transform .25s ease, opacity .25s ease';
+      if (!go) { art.style.transform = ''; art.style.opacity = ''; this._swiping = false; return; }
+      art.style.transform = `translateX(${left ? -w * 1.2 : w * 1.2}px) rotate(${left ? -8 : 8}deg)`; art.style.opacity = '0';
+      this._do(this._svc('media_player', left ? 'media_next_track' : 'media_previous_track', {}, { entity_id: P }));
+      setTimeout(() => {
+        /* the old cover slid out: bring the (next) one in from the other side */
+        art.style.transition = 'none'; art.style.transform = `translateX(${left ? w * 0.35 : -w * 0.35}px)`;
+        requestAnimationFrame(() => requestAnimationFrame(() => { art.style.transition = 'transform .3s ease, opacity .3s ease'; art.style.transform = ''; art.style.opacity = ''; }));
+        this._swiping = false; this._sig = null; this._onHass();
+      }, 260);
+    };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
@@ -1230,6 +1281,7 @@ class MAEasyPlayerCard extends HTMLElement {
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
     else if (v === 'artist') el.innerHTML = this._htmlArtist();
+    else if (v === 'album') el.innerHTML = this._htmlAlbum();
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
     else { el.innerHTML = this._htmlLibrary(v); if (!this._lib[v]) this._loadLib(v); }
     if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); this._lyrIdx = -2; requestAnimationFrame(() => { this._alignEnds(); this._tickLyrics(true); }); }
@@ -1384,6 +1436,19 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._config.this_device) { this._tdMsKey = null; this._tdSession(); }
   }
 
+  _radioStaleLim() { return this._config.radio_stale == null ? 420 : Math.max(0, Number(this._config.radio_stale) || 0); }
+  _radioStale(player, key) {
+    const R = this._radioSeen || (this._radioSeen = {}), r = R[player];
+    if (!r || r.key !== key) { R[player] = { key, at: Date.now() }; return false; }
+    const lim = this._radioStaleLim();
+    return !!lim && Date.now() - r.at >= lim * 1000;
+  }
+  /* Called every second: redraw once a radio song turns stale. */
+  _radioStaleTick() {
+    const lm = this._lastMeta; if (!lm || !lm.live || lm.stale) return;
+    const r = this._radioSeen && this._radioSeen[lm.player], lim = this._radioStaleLim();
+    if (r && lim && Date.now() - r.at >= lim * 1000) { this._sig = null; this._onHass(); }
+  }
   /* Music Assistant briefly reports idle/no title between songs; hold the last song on screen for a few seconds. */
   _nowMeta(s) {
     const a = s.attributes;
@@ -1391,16 +1456,25 @@ class MAEasyPlayerCard extends HTMLElement {
     if (['playing', 'paused', 'buffering'].includes(s.state) && a.media_title) {
       let title = a.media_title, artist = a.media_artist, album = a.media_album_name;
       const live = this._isLiveRaw(s), kind = this._kindOf(s);
+      let stale = false, stalePic = '';
       if (live) {
         /* Radio: tidy coded lines. A talk station sends just the show's name: show it, with the station under it. */
         const c = radioClean(title, artist);
         if (!c) { title = album || String(title || '').replace(/\s+\w+\s*=.*$/, '') || T_('Live radio'); artist = ''; album = album && title !== album ? album : ''; }
         else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
+        /* Some stations keep the last song's title through ads, news and weather. After radio_stale seconds
+           (default 420) with the same song, show the station again instead. */
+        stale = !!c && this._radioStale(s.entity_id, title + '|' + artist);
+        if (stale) {
+          const it = this._item[a.media_content_id] || {};
+          title = it.name || a.media_album_name || T_('Live radio'); artist = ''; album = '';
+          stalePic = it.img || '';
+        }
       }
       /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
-      let pic = kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
+      let pic = stale ? (stalePic || artSrc(a)) : kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
       if (kind && !pic) pic = this._podArt(album || artist || '');
-      this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id };
+      this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id, stale };
       this._lastAt = Date.now();
       return this._lastMeta;
     }
@@ -1481,7 +1555,8 @@ class MAEasyPlayerCard extends HTMLElement {
       : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
       : `<div class="art${badge ? ' badged' : ''}" style="background:${active ? gradFor(m.title || 'x') : 'linear-gradient(135deg, var(--g) 0%, var(--gx) 100%)'}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
     const dim = live ? ' dim" disabled aria-disabled="true' : '';
-    return `<section class="np">
+    const rec = !active ? this._recentItems() : null;
+    return `<section class="np${rec && rec.length ? ' hasrec' : ''}">
       <div class="wash"></div>
       ${panel}
       <div class="info">
@@ -1490,6 +1565,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <div class="ttl"><h2 class="title">${esc(active ? m.title : T_('Pick some music'))}</h2>${heart}</div>
           <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : T_('Start a playlist, artist, album or station from the menu.'))}</span>
         </div>
+        ${rec && rec.length ? this._htmlRecent(rec) : ''}
         ${live ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
         <div class="ctrls">
           ${kind ? `<button class="sq sm" data-a="skip" data-d="-10" aria-label="${T_('Back 10 seconds')}" title="${T_('Back 10 seconds')}">${I.back10}</button>` : `<button class="sq sm ${a.shuffle && !live ? 'lit' : ''}${dim}" data-a="shuffle" aria-label="${T_('Shuffle')}">${I.shuffle}</button>`}
@@ -1523,6 +1599,42 @@ class MAEasyPlayerCard extends HTMLElement {
     </section>`;
   }
 
+  /* "Recently played" on Now Playing while nothing plays: what this speaker played last, then the rest
+     (Music Assistant's play log; songs left out, one episode per podcast). recent_count: 0 turns it off. */
+  _recentCount() { const v = this._config.recent_count; return v == null ? 6 : Math.max(0, Math.min(12, Number(v) || 0)); }
+  _recentItems() {
+    const n = this._recentCount(), P = this._player;
+    if (!n || !this._mqEntry || !P) return null;
+    const r = this._recentPlayed;
+    if (!r || r.P !== P || (Date.now() - r.at > 60000 && !this._recentBusy)) this._loadRecent(P, n);
+    return r && r.P === P ? r.items : null;
+  }
+  async _loadRecent(P, n) {
+    if (this._recentBusy) return; this._recentBusy = true;
+    const types = ['album', 'playlist', 'artist', 'radio', 'podcast', 'podcast_episode', 'audiobook'];
+    const ask = (extra) => this._ma('music/recently_played_items', Object.assign({ limit: 30, fully_played_only: false, media_types: types }, extra)).then((x) => x || []).catch(() => []);
+    const pid = this._entToPid && this._entToPid[P];
+    try {
+      const [mine, all] = await Promise.all([pid ? ask({ queue_id: pid }) : [], ask({})]);
+      const out = [], seen = new Set();
+      for (const it of mine.concat(all)) {
+        if (!it || !it.uri || it.available === false) continue;
+        const key = it.media_type === 'podcast_episode' ? 'pod:' + String(it.item_id).split(' ')[0] : it.uri;
+        if (seen.has(key)) continue; seen.add(key);
+        out.push({ uri: it.uri, t: it.media_type, name: it.name, img: this._imgOf(it) });
+        if (out.length >= n) break;
+      }
+      this._recentPlayed = { P, at: Date.now(), items: out };
+    } finally { this._recentBusy = false; }
+    if (this._view === 'now' && this._player === P && !this._volDrag && !this._swiping) this._renderView();
+  }
+  _htmlRecent(list) {
+    const lbl = { album: 'Album', playlist: 'Playlist', artist: 'Artist', radio: 'Radio', podcast: 'Podcast', podcast_episode: 'Episode', audiobook: 'Audiobook' };
+    return `<div class="recent"><span class="kicker">${T_('Recently heard')}</span><div class="recgrid">${list.map((x) => `<button class="rec" data-a="recplay" data-uri="${esc(x.uri)}" data-t="${esc(x.t)}" data-n="${esc(x.name)}">
+      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" src="${esc(x.img)}" alt="" onerror="this.remove()">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
+      <span class="rectxt"><b>${esc(x.name)}</b><small>${T_(lbl[x.t] || 'Album')}</small></span></button>`).join('')}</div></div>`;
+  }
+
   _renderTray() {
     const t = this.shadowRoot.querySelector('.tray'); if (!t) return;
     t.classList.toggle('open', this._queueOpen);
@@ -1548,7 +1660,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const items = this._lib[v];
     const sort = this._libSort[v] || 'sort_name';
     const fav = !!this._libFav[v];
-    const head = `<div class="libhead"><span class="sec">${fav ? T_('Favorite ' + LIB_TITLE[v].toLowerCase()) : T_(LIB_TITLE[v])} · ${T_('tap to play')}</span>
+    const head = `<div class="libhead"><span class="sec">${fav ? T_('Favorite ' + LIB_TITLE[v].toLowerCase()) : T_(LIB_TITLE[v])} · ${T_(this._libOpens(v) ? 'tap to open, ▶ plays right away' : 'tap to play')}</span>
       <div class="row">${this._config.favorites !== false ? `<button class="pill sm ${fav ? 'sel' : ''}" data-a="libfav" aria-pressed="${fav}">${fav ? I.heartOn : I.heart}<span>${T_('Favorites')}</span></button>` : ''}<button class="pill sm ${sort === 'sort_name' ? 'sel' : ''}" data-a="sort" data-s="sort_name">A–Z</button>
       <button class="pill sm ${sort === 'last_played_desc' ? 'sel' : ''}" data-a="sort" data-s="last_played_desc">${T_('Recently played')}</button>
       <button class="pill sm ${sort === 'play_count_desc' ? 'sel' : ''}" data-a="sort" data-s="play_count_desc">${T_('Most played')}</button></div></div>`;
@@ -1563,7 +1675,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const round = it.media_type === 'artist';
     const sub = it.media_type === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
     return `<button class="tile" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
 
@@ -1600,7 +1712,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const sub = (it.artists && it.artists[0] && it.artists[0].name) || '';
     const img = this._imgOf(it);
     return `<button class="tile dt" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub && it.media_type !== 'artist' ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlDiscover() {
@@ -1609,7 +1721,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const g = D.genre, albums = D.genreAlbums;
       return `<div class="libhead"><button class="pill sm" data-a="dback">${I.back}<span>${T_('Discover')}</span></button>
           <button class="pill green" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}">${I.shuffleBig}<span>${esc(T_('Shuffle {0}', g.name))}</span></button></div>
-        <span class="sec">${esc(T_('{0} albums · tap to play', g.name))}</span>
+        <span class="sec">${esc(this._albumTapOn() ? T_('{0} albums', g.name) : T_('{0} albums · tap to play', g.name))}</span>
         ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
     }
     const gs = D.genres;
@@ -1680,8 +1792,73 @@ class MAEasyPlayerCard extends HTMLElement {
     return `<div class="libhead"><button class="pill sm" data-a="aback">${I.back}<span>${esc(back)}</span></button>
         <button class="pill green" data-a="aplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play {0}', A.name))}</span></button></div>
       <div class="ahead">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
-      <span class="sec">${esc(albums && albums.length ? T_('{0} albums · tap to play', A.name) : T_('Albums'))}</span>
+      <span class="sec">${esc(albums && albums.length ? (this._albumTapOn() ? T_('Albums by {0}', A.name) : T_('{0} albums · tap to play', A.name)) : T_('Albums'))}</span>
       ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
+  }
+
+  /* Which menu entry an artist or album page belongs to (for the highlight and the back button). */
+  _navOf(v = this._view) {
+    if (v === 'album') return this._albumFrom === 'artist' ? this._navOf('artist') : this._albumFrom;
+    if (v === 'artist') return this._artistFrom;
+    return v;
+  }
+  _backLabel(from) {
+    if (from === 'artist') return (this._artist && this._artist.name) || T_('Artist');
+    return from === 'search' ? T_('Search') : T_((NAV.find((n) => n[0] === from) || [])[1] || 'Albums');
+  }
+  _libOpens(v) { return v === 'artists' ? this._config.artist_tap !== 'play' : v === 'albums' ? this._albumTapOn() : v === 'playlists' ? this._config.playlist_tap !== 'play' : false; }
+  _albumTapOn() { return this._config.album_tap !== 'play'; }
+  /* Album page: the album's songs first (pick one, or play all), instead of playing the album straight away.
+     album_tap: play brings back the old behaviour. */
+  async _openAlbum(uri, name, img, sub) {
+    if (this._view !== 'album') this._albumFrom = this._view;
+    if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
+    const m = /^([^:]+):\/\/(album|playlist)\/(.+)$/.exec(uri || '');
+    const kind = m ? m[2] : 'album';
+    const A = this._album = { uri, name, img, sub, kind, tracks: null };
+    this._view = 'album'; this._renderAll(); this._$('.view').scrollTop = 0;
+    let list = [];
+    if (m) {
+      try {
+        list = (await (kind === 'playlist'
+          ? this._ma('music/playlists/playlist_tracks', { item_id: m[3], provider_instance_id_or_domain: m[1] })
+          : this._ma('music/albums/album_tracks', { item_id: m[3], provider_instance_id_or_domain: m[1], in_library_only: false }))) || [];
+      } catch (e) { list = []; }
+    }
+    list = list.filter((t) => t && t.uri);
+    /* a playlist keeps its own order; an album goes by disc and track number */
+    A.tracks = kind === 'playlist' ? list
+      : list.sort((x, y) => ((+x.disc_number || 1) - (+y.disc_number || 1)) || ((+x.track_number || 0) - (+y.track_number || 0)));
+    if (this._view === 'album' && this._album === A) this._renderView();
+  }
+  _htmlAlbum() {
+    const A = this._album || {}, tr = A.tracks;
+    const pl = A.kind === 'playlist';
+    const discs = !pl && tr && new Set(tr.map((t) => +t.disc_number || 1)).size > 1;
+    const total = tr ? tr.reduce((n, t) => n + (+t.duration || 0), 0) : 0;
+    return `<div class="libhead"><button class="pill sm" data-a="alback">${I.back}<span>${esc(this._backLabel(this._albumFrom))}</span></button>
+        <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-t="${pl ? 'playlist' : 'album'}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_(pl ? 'Play playlist' : 'Play album'))}</span></button></div>
+      <div class="ahead alb">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
+      ${!tr ? '<div class="loading">' + T_('Loading…') + '</div>' : !tr.length ? '<p class="muted">' + T_('No songs found.') + '</p>'
+        : `<div class="tracks alist">${tr.map((t, i) => `<div class="trow">
+          <button class="tmain" data-a="altrack" data-i="${i}" data-n="${esc(t.name)}">
+            <span class="tnum">${pl ? i + 1 : (discs ? (+t.disc_number || 1) + '.' : '') + (+t.track_number || i + 1)}</span>
+            <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${pl && t.album && t.album.name ? ' · ' + esc(t.album.name) : ''}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span></button>
+          <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Play next')}" title="${T_('Play next')}">${I.playnext}</button>
+          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Add to queue')}" title="${T_('Add to queue')}">${I.plus}</button></div>`).join('')}</div>`}`;
+  }
+  /* Tapping a song on the album page plays the album from that song on. */
+  async _playAlbumFrom(i) {
+    const P = this._player, A = this._album || {}, tr = (A.tracks || []).slice(i, i + 300);
+    if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
+    const uris = tr.map((t) => t.uri).filter(Boolean);
+    if (!uris.length) return;
+    this._view = 'now'; this._renderAll();
+    try {
+      await this._prep(P);
+      await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace' }, { entity_id: P });
+      setTimeout(() => this._loadQueue(), 2000);
+    } catch (e) { this._problem(e, 'track'); }
   }
 
   async _openGenre(id) {
@@ -1815,7 +1992,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
-      if (this._view === 'now' && !this._volDrag && !this._seekDrag) this._renderView();
+      if (this._view === 'now' && !this._volDrag && !this._seekDrag && !this._swiping) this._renderView();
       this._renderMini();
       if (titleChanged) this._loadQueue();
     }
@@ -2282,7 +2459,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let r = null;
     try { r = await this._ma('music/item_by_uri', { uri }); } catch (e) { /* not a Music Assistant item */ }
     const md = (r && r.metadata) || {};
-    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '', imgId: r && r.media_type === 'radio' ? this._imgIdOf(r) : '' };
+    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '', imgId: r && r.media_type === 'radio' ? this._imgIdOf(r) : '', name: r && r.media_type === 'radio' ? r.name : '' };
     if (r && this._view === 'now') { this._sig = null; this._onHass(); }
   }
   async _favToggle() {
@@ -2521,7 +2698,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const st = this._st(P), a = (st && st.attributes) || {};
       const cid = String(a.media_content_id || '');
       if (st && st.state === 'playing' && (cid.endsWith('/' + id) || (cid !== before && this._kindOf(st) === 'episode'))) {
-        try { await this._svc('media_player', 'media_seek', { seek_position: at }, { entity_id: P }); this._toast(T_('Continuing at {0}', fmt(at))); } catch (e) { /* leave it at the start */ }
+        try { await this._seek(P, at); this._toast(T_('Continuing at {0}', fmt(at))); } catch (e) { /* leave it at the start */ }
         return;
       }
     }
@@ -2735,7 +2912,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!b) return;
     if (this._suppressClick) { this._suppressClick = false; return; }
     /* The click that ends a drag can land on another control (e.g. play/pause under the progress bar): ignore it. */
-    if (Date.now() - Math.max(this._seekDragEnd || 0, this._volDragEnd || 0) < 400) return;
+    if (Date.now() - Math.max(this._seekDragEnd || 0, this._volDragEnd || 0, this._swipeEnd || 0) < 400) return;
     const a = b.dataset.a, P = this._player, H = this._hass;
     const tgt = { entity_id: P };
     switch (a) {
@@ -2832,9 +3009,28 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'aplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         this._playItem(b.dataset.uri, 'artist', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
       case 'aback': this._view = this._artistFrom || 'artists'; this._renderAll(); break;
+      case 'alback': this._view = this._albumFrom || 'albums'; this._renderAll(); break;
+      case 'alplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        this._playItem(b.dataset.uri, b.dataset.t || 'album', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
+      case 'altrack': this._playAlbumFrom(+b.dataset.i); break;
+      case 'recplay': {
+        if (!P) break;
+        this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n); this._recentPlayed = null;
+        setTimeout(() => this._loadQueue(), 2500);
+        break;
+      }
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
+      case 'tileplay': {
+        /* the play button on a tile plays it right away, even where a tap on the tile opens its page */
+        const t = b.closest('[data-a="playitem"]'); if (!t) break;
+        if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        this._playItem(t.dataset.uri, t.dataset.t, t.dataset.n);
+        this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
+        break;
+      }
       case 'playitem': {
         if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
+        if ((b.dataset.t === 'album' && this._albumTapOn()) || (b.dataset.t === 'playlist' && this._config.playlist_tap !== 'play')) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src, sb ? sb.textContent : ''); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
@@ -2964,7 +3160,22 @@ h3.sec{margin-top:10px}
 .wash.artbg{inset:-25%;opacity:1;filter:blur(var(--maep-blur,70px)) saturate(1.5) brightness(.5)}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
-.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.art:not(.lyr){touch-action:pan-y}
+.tracks.alist{grid-template-columns:1fr;max-width:900px}
+.recent{position:relative;z-index:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.recgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rec{display:flex;align-items:center;gap:12px;min-width:0;padding:8px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#fff;font:inherit;text-align:left;cursor:pointer}
+.rec:active{transform:scale(.98)}
+.recimg{position:relative;flex:none;width:52px;height:52px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85)}
+.recimg.round{border-radius:50%}.recimg svg{width:24px;height:24px}
+.recimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rectxt{display:flex;flex-direction:column;min-width:0}
+.rectxt b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rectxt small{font-size:12px;color:rgba(236,240,255,.6)}
+.np.hasrec .ctrls,.np.hasrec .artist{display:none}
+.tnum{flex:none;width:34px;text-align:center;font-size:15px;font-weight:600;color:var(--mut)}
+.ahead.alb img{border-radius:16px;width:120px;height:120px}.ahead.alb .muted{margin-top:4px}
 .ahead{display:flex;align-items:center;gap:18px;margin:6px 0 18px}.ahead img{width:84px;height:84px;border-radius:50%;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.5)}.ahead h3{margin:0;font-size:28px;font-weight:700}
 .art.badged{overflow:visible}.art.badged>img{border-radius:inherit}
 .stbadge{position:absolute;z-index:2;left:-10px;bottom:-10px;width:22%;aspect-ratio:1;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.9);box-shadow:0 6px 18px rgba(0,0,0,.55);background:#fff}
@@ -3045,6 +3256,11 @@ img.broken{display:none}
 .tplay{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;background:rgba(10,12,22,.6);color:#fff;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 .tplay svg{width:20px;height:20px}
 .tile:hover .tplay{opacity:1}
+.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.78);color:#fff;border:1px solid rgba(255,255,255,.13);box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tile[data-t="album"] .tplay svg,.tile[data-t="playlist"] .tplay svg,.tile[data-t="artist"] .tplay svg{width:22px;height:22px;margin-left:2px}
+/* round artist pictures: the picture itself is clipped round, so the play button can sit in the corner on top */
+.img.round:has(.tplay[data-a]){overflow:visible}.img.round:has(.tplay[data-a]) img{border-radius:50%}
+.tile[data-t="artist"] .img.round .tplay{right:2px;bottom:2px;z-index:1}
 .tname{font-size:15px;font-weight:600;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tsub{font-size:12px;color:var(--mut);padding:0 2px;margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .morewrap{display:flex;justify-content:center;padding:10px 0 20px}
@@ -3208,6 +3424,7 @@ img.broken{display:none}
 :host(.mid) .ctrls,:host(.mid) .volrow{grid-column:1/-1;margin-right:0}
 :host(.mid) .ctrls{justify-content:center;flex-wrap:nowrap}
 :host(.mid) .gvols{grid-column:1/-1;margin-right:0;position:relative;z-index:1}
+:host(.mid) .recent{grid-column:2;grid-row:2;align-self:start}
 }
 @media (max-width:700px){:host{height:auto}}
 @container maep (max-width:700px){
@@ -3375,6 +3592,12 @@ const MAEP_ED_LABELS = {
   config_entry_id: 'Music Assistant config entry ID',
   language: 'Language',
   artist_tap: 'Tapping an artist',
+  album_tap: 'Tapping an album',
+  playlist_tap: 'Tapping a playlist',
+  return_to_now: 'Back to Now Playing after (seconds)',
+  radio_stale: 'Radio: show the station after (seconds)',
+  cover_swipe: 'Swipe the cover to skip',
+  recent_count: 'Recently heard (entries)',
   color_theme: 'Color',
   station_badge: 'Show the station logo on the song cover (radio)',
   discover_rows: 'Discover page rows',
@@ -3411,9 +3634,15 @@ const MAEP_ED_HELP = {
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
   search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
-  artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   color_theme: 'The accent color of buttons, bars and highlights.',
   station_badge: 'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.',
+  artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
+  album_tap: 'Show its songs first, or start playing the album right away.',
+  playlist_tap: 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.',
+  radio_stale: 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.',
+  cover_swipe: 'On Now Playing, swipe the cover left for the next track and right for the previous one.',
+  recent_count: 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.',
+  return_to_now: 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
 
@@ -3465,9 +3694,15 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'background_blur', selector: { number: { min: 0, max: 150, step: 5, mode: 'slider', unit_of_measurement: 'px' } } },
         { name: 'min_art_width', selector: { number: { min: 0, max: 1000, step: 50, mode: 'box', unit_of_measurement: 'px' } } },
         { name: 'show_playing_on', selector: { boolean: {} } },
-        { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'color_theme', selector: { select: { mode: 'dropdown', options: [['', 'Green'], ['pink', 'Pink'], ['blue', 'Blue'], ['purple', 'Purple'], ['orange', 'Orange'], ['teal', 'Teal']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'station_badge', selector: { boolean: {} } },
+        { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'cover_swipe', selector: { boolean: {} } },
+        { name: 'recent_count', selector: { number: { min: 0, max: 12, mode: 'box' } } },
+        { name: 'radio_stale', selector: { number: { min: 0, max: 1800, step: 30, mode: 'box', unit_of_measurement: 's' } } },
+        { name: 'return_to_now', selector: { number: { min: 0, max: 1800, step: 10, mode: 'box', unit_of_measurement: 's' } } },
+        { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'playlist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the playlist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
@@ -3590,9 +3825,9 @@ class MAEasyPlayerCardEditor extends HTMLElement {
 const MAEP_STRINGS = {
   de: {
     'Group volume': 'Gruppenlautstärke', 'Volume': 'Lautstärke', 'Group volume down': 'Gruppe leiser', 'Group volume up': 'Gruppe lauter',
-    'Mute the group': 'Gruppe stummschalten', 'Unmute the group': 'Gruppe wieder laut', "Each speaker's volume": 'Lautstärke der einzelnen Lautsprecher',
+    'Mute the group': 'Gruppe stummschalten', 'Unmute the group': 'Ton der Gruppe an', "Each speaker's volume": 'Lautstärke der einzelnen Lautsprecher',
     "Show each speaker's volume": 'Lautstärke der einzelnen Lautsprecher zeigen', "Hide each speaker's volume": 'Lautstärke der einzelnen Lautsprecher ausblenden',
-    'Mute {0}': '{0} stummschalten', 'Unmute {0}': '{0} wieder laut', '{0} volume': 'Lautstärke {0}',
+    'Mute {0}': '{0} stummschalten', 'Unmute {0}': 'Ton an: {0}', '{0} volume': 'Lautstärke {0}',
     'Group volume (grouped speakers: one bar for the group, a button for each speaker)': 'Gruppenlautstärke (gruppierte Lautsprecher: ein Regler für die Gruppe, eine Taste für die einzelnen Lautsprecher)',
     // navigation and titles
     'Now Playing': 'Läuft gerade', 'Discover': 'Entdecken', 'Playlists': 'Playlists', 'Artists': 'Künstler', 'Albums': 'Alben',
@@ -3655,7 +3890,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Play playlist': 'Playlist abspielen', 'tap to open, ▶ plays right away': 'antippen zum Öffnen, ▶ spielt sofort', 'Tapping a playlist': 'Tippen auf eine Playlist', 'Play the playlist': 'Playlist abspielen', 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.': 'Erst die Titel zeigen oder die Playlist gleich abspielen. Der Play-Knopf auf einer Kachel spielt immer sofort.', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
@@ -3783,11 +4018,11 @@ const MAEP_STRINGS = {
     'Leave empty: it’s found next to the card file, or downloaded from GitHub.': 'Leer lassen: Die Datei wird neben der Kartendatei gefunden oder von GitHub geladen.',
     'Leave empty to use this address on port 8095.': 'Leer lassen, um diese Adresse mit Port 8095 zu nutzen.',
     'Search results per type': 'Suchergebnisse pro Art', 'How many songs, artists, albums, … Search shows of each kind. The default is 12.': 'Wie viele Songs, Künstler, Alben, … die Suche jeweils zeigt. Standard ist 12.',
-    'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
-    'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
     'Green': 'Grün', 'Pink': 'Pink-Rot', 'Color': 'Farbe', 'The accent color of buttons, bars and highlights.': 'Die Akzentfarbe von Tasten, Balken und Hervorhebungen.', 'Blue': 'Blau', 'Purple': 'Lila', 'Orange': 'Orange', 'Teal': 'Türkis',
     'Show the station logo on the song cover (radio)': 'Senderlogo auf dem Song-Cover zeigen (Radio)',
     'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.': 'Spielt ein Radiosender einen Song mit eigenem Cover, erscheint das Senderlogo als kleines Abzeichen darauf.',
+    'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
+    'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
     'Leave empty to find it automatically.': 'Leer lassen, dann wird sie automatisch gefunden.',
     'Leave empty to follow the language set in your Home Assistant profile.': 'Leer lassen, um der Sprache aus deinem Home-Assistant-Profil zu folgen.',
   },

@@ -358,9 +358,15 @@ include:
 | `genre_shuffle_size` | number | `100` | Discover: songs queued when you shuffle a genre. |
 | `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
 | `language` | string | automatic | Language of the card's text: follows your Home Assistant profile, or set `en` or `de`. Anything not yet translated stays in English. |
-| `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `color_theme` | string | green | Accent color: `pink` (pink-red), `blue`, `purple`, `orange` or `teal`. |
 | `station_badge` | boolean | `true` | Radio: shows the station logo as a small badge on the song's cover. |
+| `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
+| `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
+| `playlist_tap` | string | songs | Tapping a playlist opens its song list (tap a song to play from there); `play` starts it right away instead. The play button on album, playlist and artist tiles always plays right away. |
+| `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
+| `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
+| `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
+| `recent_count` | number | `6` | While nothing plays, Now Playing shows "Recently heard" from Music Assistant's play log (this speaker first, then the rest; songs left out). 0 = off. Needs mass_queue. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
