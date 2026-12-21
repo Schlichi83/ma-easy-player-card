@@ -968,8 +968,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       if (!moved) {
         moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none';
-        /* Rows with their own number show the level there; the others get a small bubble above the bar. */
-        if (!(b.closest('.volrow') && b.closest('.volrow').querySelector('.gpct'))) { bub = document.createElement('span'); bub.className = 'vbub'; (b.parentNode || b).appendChild(bub); }
+        bub = document.createElement('span'); bub.className = 'vbub'; (b.parentNode || b).appendChild(bub);
       }
       v = at(ev);
       const pct = Math.round(v * 100);
@@ -2705,8 +2704,8 @@ img.broken{display:none}
 .groupico.lit{color:var(--g)}
 .volcol{position:relative}
 .vbub{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);min-width:40px;padding:4px 8px;border-radius:10px;background:rgba(10,12,22,.92);border:1px solid rgba(139,233,255,.45);color:#fff;font-size:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none;z-index:3}
-.gvols{display:flex;flex-direction:column;gap:12px;max-height:clamp(120px,26vh,260px);overflow-y:auto;padding:4px 0 2px;margin-right:var(--endpad,0px)}
-.gvols .vol2{margin-top:0;gap:10px}
+.gvols{display:flex;flex-direction:column;gap:12px;max-height:clamp(120px,26vh,260px);overflow-y:auto;padding:20px 0 2px;margin-top:-16px;margin-right:var(--endpad,0px)}
+.gvols .vol2{margin-top:0;gap:10px;margin-right:0}
 .gvol .vlbl{flex:0 1 26%;min-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
 .gvol .vol{height:12px}
 .volico.gmute svg{width:22px;height:22px}
