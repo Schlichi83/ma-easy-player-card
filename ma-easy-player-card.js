@@ -1411,7 +1411,8 @@ class MAEasyPlayerCard extends HTMLElement {
       : !kind && this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>`
       : `<div class="art${badge ? ' badged' : ''}" style="background:${active ? gradFor(m.title || 'x') : 'linear-gradient(135deg, var(--g) 0%, var(--gx) 100%)'}">${badge}${pic ? `<img src="${esc(pic)}" alt="${kind ? T_('Show art') : T_('Album art')}"${kind === 'episode' && (m.album || m.artist) ? ` data-pod="${esc(m.album || m.artist)}"` : ''}>` : kind === 'book' ? I.book : kind ? I.podcast : live ? I.radio : I.note}</div>`;
     const dim = live ? ' dim" disabled aria-disabled="true' : '';
-    return `<section class="np">
+    const rec = !active ? this._recentItems() : null;
+    return `<section class="np${rec && rec.length ? ' hasrec' : ''}">
       <div class="wash"></div>
       ${panel}
       <div class="info">
@@ -1420,6 +1421,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <div class="ttl"><h2 class="title">${esc(active ? m.title : T_('Pick some music'))}</h2>${heart}</div>
           <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : T_('Start a playlist, artist, album or station from the menu.'))}</span>
         </div>
+        ${rec && rec.length ? this._htmlRecent(rec) : ''}
         ${live ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
         <div class="ctrls">
           ${kind ? `<button class="sq sm" data-a="skip" data-d="-10" aria-label="${T_('Back 10 seconds')}" title="${T_('Back 10 seconds')}">${I.back10}</button>` : `<button class="sq sm ${a.shuffle && !live ? 'lit' : ''}${dim}" data-a="shuffle" aria-label="${T_('Shuffle')}">${I.shuffle}</button>`}
@@ -1444,6 +1446,42 @@ class MAEasyPlayerCard extends HTMLElement {
       <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="${T_('Full screen')}" title="${T_('Full screen')}">${I.expand}<span class="fslbl">${T_('Full screen')}</span></button>` : ''}${trOk ? `<button class="qbtn lyrbtn ${this._trOn ? 'lit' : ''}" data-a="transcript" aria-label="${this._trOn ? T_('Hide transcript') : T_('Show transcript')}">${I.transcript}<span>${T_('Transcript')}</span></button>` : ''}${this._config.lyrics && active && !kind ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? T_('Hide lyrics') : T_('Show lyrics')}">${I.lyrics}<span>${T_('Lyrics')}</span></button>` : ''}${active && a.media_content_id && !kind && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>${T_('Instant mix')}</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>${T_('Up next')}${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
       <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="${T_('Up next')}"></aside>
     </section>`;
+  }
+
+  /* "Recently played" on Now Playing while nothing plays: what this speaker played last, then the rest
+     (Music Assistant's play log; songs left out, one episode per podcast). recent_count: 0 turns it off. */
+  _recentCount() { const v = this._config.recent_count; return v == null ? 6 : Math.max(0, Math.min(12, Number(v) || 0)); }
+  _recentItems() {
+    const n = this._recentCount(), P = this._player;
+    if (!n || !this._mqEntry || !P) return null;
+    const r = this._recent;
+    if (!r || r.P !== P || (Date.now() - r.at > 60000 && !this._recentBusy)) this._loadRecent(P, n);
+    return r && r.P === P ? r.items : null;
+  }
+  async _loadRecent(P, n) {
+    if (this._recentBusy) return; this._recentBusy = true;
+    const types = ['album', 'playlist', 'artist', 'radio', 'podcast', 'podcast_episode', 'audiobook'];
+    const ask = (extra) => this._ma('music/recently_played_items', Object.assign({ limit: 30, fully_played_only: false, media_types: types }, extra)).then((x) => x || []).catch(() => []);
+    const pid = this._entToPid && this._entToPid[P];
+    try {
+      const [mine, all] = await Promise.all([pid ? ask({ queue_id: pid }) : [], ask({})]);
+      const out = [], seen = new Set();
+      for (const it of mine.concat(all)) {
+        if (!it || !it.uri || it.available === false) continue;
+        const key = it.media_type === 'podcast_episode' ? 'pod:' + String(it.item_id).split(' ')[0] : it.uri;
+        if (seen.has(key)) continue; seen.add(key);
+        out.push({ uri: it.uri, t: it.media_type, name: it.name, img: this._imgOf(it) });
+        if (out.length >= n) break;
+      }
+      this._recent = { P, at: Date.now(), items: out };
+    } finally { this._recentBusy = false; }
+    if (this._view === 'now' && this._player === P && !this._volDrag && !this._swiping) this._renderView();
+  }
+  _htmlRecent(list) {
+    const lbl = { album: 'Album', playlist: 'Playlist', artist: 'Artist', radio: 'Radio', podcast: 'Podcast', podcast_episode: 'Episode', audiobook: 'Audiobook' };
+    return `<div class="recent"><span class="kicker">${T_('Recently heard')}</span><div class="recgrid">${list.map((x) => `<button class="rec" data-a="recplay" data-uri="${esc(x.uri)}" data-t="${esc(x.t)}" data-n="${esc(x.name)}">
+      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" src="${esc(x.img)}" alt="" onerror="this.remove()">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
+      <span class="rectxt"><b>${esc(x.name)}</b><small>${T_(lbl[x.t] || 'Album')}</small></span></button>`).join('')}</div></div>`;
   }
 
   _renderTray() {
@@ -2743,6 +2781,12 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'alplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         this._playItem(b.dataset.uri, 'album', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
       case 'altrack': this._playAlbumFrom(+b.dataset.i); break;
+      case 'recplay': {
+        if (!P) break;
+        this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n); this._recent = null;
+        setTimeout(() => this._loadQueue(), 2500);
+        break;
+      }
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
         if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
@@ -2879,6 +2923,17 @@ h3.sec{margin-top:10px}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
 .art:not(.lyr){touch-action:pan-y}
 .tracks.alist{grid-template-columns:1fr;max-width:900px}
+.recent{position:relative;z-index:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.recgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rec{display:flex;align-items:center;gap:12px;min-width:0;padding:8px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#fff;font:inherit;text-align:left;cursor:pointer}
+.rec:active{transform:scale(.98)}
+.recimg{position:relative;flex:none;width:52px;height:52px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85)}
+.recimg.round{border-radius:50%}.recimg svg{width:24px;height:24px}
+.recimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rectxt{display:flex;flex-direction:column;min-width:0}
+.rectxt b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rectxt small{font-size:12px;color:rgba(236,240,255,.6)}
+.np.hasrec .ctrls,.np.hasrec .artist{display:none}
 .tnum{flex:none;width:34px;text-align:center;font-size:15px;font-weight:600;color:var(--mut)}
 .ahead.alb img{border-radius:16px;width:120px;height:120px}.ahead.alb .muted{margin-top:4px}
 .ahead{display:flex;align-items:center;gap:18px;margin:6px 0 18px}.ahead img{width:84px;height:84px;border-radius:50%;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.5)}.ahead h3{margin:0;font-size:28px;font-weight:700}
@@ -3113,6 +3168,7 @@ img.broken{display:none}
 .prog-wrap{grid-column:2;grid-row:2;align-self:end;margin-right:0}
 .ctrls,.volrow{grid-column:1/-1;margin-right:0}
 .ctrls{justify-content:center;flex-wrap:nowrap}
+.recent{grid-column:2;grid-row:2;align-self:start}
 }
 @media (max-width:700px){:host{height:auto}}
 @container maep (max-width:700px){
@@ -3283,6 +3339,7 @@ const MAEP_ED_LABELS = {
   return_to_now: 'Back to Now Playing after (seconds)',
   radio_stale: 'Radio: show the station after (seconds)',
   cover_swipe: 'Swipe the cover to skip',
+  recent_count: 'Recently heard (entries)',
   color_theme: 'Color',
   station_badge: 'Show the station logo on the song cover (radio)',
   discover_rows: 'Discover page rows',
@@ -3325,6 +3382,7 @@ const MAEP_ED_HELP = {
   album_tap: 'Show its songs first, or start playing the album right away.',
   radio_stale: 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.',
   cover_swipe: 'On Now Playing, swipe the cover left for the next track and right for the previous one.',
+  recent_count: 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.',
   return_to_now: 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
@@ -3381,6 +3439,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'station_badge', selector: { boolean: {} } },
         { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'cover_swipe', selector: { boolean: {} } },
+        { name: 'recent_count', selector: { number: { min: 0, max: 12, mode: 'box' } } },
         { name: 'radio_stale', selector: { number: { min: 0, max: 1800, step: 30, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'return_to_now', selector: { number: { min: 0, max: 1800, step: 10, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
@@ -3565,7 +3624,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
