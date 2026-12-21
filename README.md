@@ -341,6 +341,7 @@ include:
 | `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
 | `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
 | `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
+| `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
