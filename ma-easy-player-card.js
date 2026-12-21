@@ -939,7 +939,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderRail() {
-    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${(this._view === 'artist' ? this._artistFrom : this._view) === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
+    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${this._navOf() === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
     const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="${T_('Home')}">${I.home}<span>${T_('Home')}</span></button><div class="raildiv"></div>` : '';
     this._$('.rail').innerHTML = home + nav;
   }
@@ -951,7 +951,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderTop() {
-    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
+    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : this._view === 'album' ? T_('Album') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
     this._$('.top').innerHTML = `
       <h2 class="vtitle">${esc(title)}</h2>
       <div class="topbtns">
@@ -1088,6 +1088,7 @@ class MAEasyPlayerCard extends HTMLElement {
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
     else if (v === 'artist') el.innerHTML = this._htmlArtist();
+    else if (v === 'album') el.innerHTML = this._htmlAlbum();
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
     else { el.innerHTML = this._htmlLibrary(v); if (!this._lib[v]) this._loadLib(v); }
     if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); this._lyrIdx = -2; requestAnimationFrame(() => { this._alignEnds(); this._tickLyrics(true); }); }
@@ -1458,7 +1459,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const g = D.genre, albums = D.genreAlbums;
       return `<div class="libhead"><button class="pill sm" data-a="dback">${I.back}<span>${T_('Discover')}</span></button>
           <button class="pill green" data-a="gplay" data-id="${esc(g.item_id)}" data-n="${esc(g.name)}">${I.shuffleBig}<span>${esc(T_('Shuffle {0}', g.name))}</span></button></div>
-        <span class="sec">${esc(T_('{0} albums · tap to play', g.name))}</span>
+        <span class="sec">${esc(this._albumTapOn() ? T_('{0} albums', g.name) : T_('{0} albums · tap to play', g.name))}</span>
         ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
     }
     const gs = D.genres;
@@ -1529,8 +1530,65 @@ class MAEasyPlayerCard extends HTMLElement {
     return `<div class="libhead"><button class="pill sm" data-a="aback">${I.back}<span>${esc(back)}</span></button>
         <button class="pill green" data-a="aplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play {0}', A.name))}</span></button></div>
       <div class="ahead">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
-      <span class="sec">${esc(albums && albums.length ? T_('{0} albums · tap to play', A.name) : T_('Albums'))}</span>
+      <span class="sec">${esc(albums && albums.length ? (this._albumTapOn() ? T_('Albums by {0}', A.name) : T_('{0} albums · tap to play', A.name)) : T_('Albums'))}</span>
       ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
+  }
+
+  /* Which menu entry an artist or album page belongs to (for the highlight and the back button). */
+  _navOf(v = this._view) {
+    if (v === 'album') return this._albumFrom === 'artist' ? this._navOf('artist') : this._albumFrom;
+    if (v === 'artist') return this._artistFrom;
+    return v;
+  }
+  _backLabel(from) {
+    if (from === 'artist') return (this._artist && this._artist.name) || T_('Artist');
+    return from === 'search' ? T_('Search') : T_((NAV.find((n) => n[0] === from) || [])[1] || 'Albums');
+  }
+  _albumTapOn() { return this._config.album_tap !== 'play'; }
+  /* Album page: the album's songs first (pick one, or play all), instead of playing the album straight away.
+     album_tap: play brings back the old behaviour. */
+  async _openAlbum(uri, name, img, sub) {
+    if (this._view !== 'album') this._albumFrom = this._view;
+    if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
+    const A = this._album = { uri, name, img, sub, tracks: null };
+    this._view = 'album'; this._renderAll(); this._$('.view').scrollTop = 0;
+    const m = /^([^:]+):\/\/album\/(.+)$/.exec(uri || '');
+    let list = [];
+    if (m) {
+      try { list = (await this._ma('music/albums/album_tracks', { item_id: m[2], provider_instance_id_or_domain: m[1], in_library_only: false })) || []; }
+      catch (e) { list = []; }
+    }
+    A.tracks = list.filter((t) => t && t.uri)
+      .sort((x, y) => ((+x.disc_number || 1) - (+y.disc_number || 1)) || ((+x.track_number || 0) - (+y.track_number || 0)));
+    if (this._view === 'album' && this._album === A) this._renderView();
+  }
+  _htmlAlbum() {
+    const A = this._album || {}, tr = A.tracks;
+    const discs = tr && new Set(tr.map((t) => +t.disc_number || 1)).size > 1;
+    const total = tr ? tr.reduce((n, t) => n + (+t.duration || 0), 0) : 0;
+    return `<div class="libhead"><button class="pill sm" data-a="alback">${I.back}<span>${esc(this._backLabel(this._albumFrom))}</span></button>
+        <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play album'))}</span></button></div>
+      <div class="ahead alb">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
+      ${!tr ? '<div class="loading">' + T_('Loading…') + '</div>' : !tr.length ? '<p class="muted">' + T_('No songs found.') + '</p>'
+        : `<div class="tracks alist">${tr.map((t, i) => `<div class="trow">
+          <button class="tmain" data-a="altrack" data-i="${i}" data-n="${esc(t.name)}">
+            <span class="tnum">${discs ? (+t.disc_number || 1) + '.' : ''}${+t.track_number || i + 1}</span>
+            <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span></button>
+          <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Play next')}" title="${T_('Play next')}">${I.playnext}</button>
+          <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Add to queue')}" title="${T_('Add to queue')}">${I.plus}</button></div>`).join('')}</div>`}`;
+  }
+  /* Tapping a song on the album page plays the album from that song on. */
+  async _playAlbumFrom(i) {
+    const P = this._player, A = this._album || {}, tr = (A.tracks || []).slice(i);
+    if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
+    const uris = tr.map((t) => t.uri).filter(Boolean);
+    if (!uris.length) return;
+    this._view = 'now'; this._renderAll();
+    try {
+      await this._prep(P);
+      await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace' }, { entity_id: P });
+      setTimeout(() => this._loadQueue(), 2000);
+    } catch (e) { this._problem(e, 'track'); }
   }
 
   async _openGenre(id) {
@@ -2608,9 +2666,14 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'aplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         this._playItem(b.dataset.uri, 'artist', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
       case 'aback': this._view = this._artistFrom || 'artists'; this._renderAll(); break;
+      case 'alback': this._view = this._albumFrom || 'albums'; this._renderAll(); break;
+      case 'alplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        this._playItem(b.dataset.uri, 'album', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
+      case 'altrack': this._playAlbumFrom(+b.dataset.i); break;
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
         if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
+        if (b.dataset.t === 'album' && this._albumTapOn()) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src, sb ? sb.textContent : ''); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
@@ -2741,6 +2804,9 @@ h3.sec{margin-top:10px}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tracks.alist{grid-template-columns:1fr;max-width:900px}
+.tnum{flex:none;width:34px;text-align:center;font-size:15px;font-weight:600;color:var(--mut)}
+.ahead.alb img{border-radius:16px;width:120px;height:120px}.ahead.alb .muted{margin-top:4px}
 .ahead{display:flex;align-items:center;gap:18px;margin:6px 0 18px}.ahead img{width:84px;height:84px;border-radius:50%;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.5)}.ahead h3{margin:0;font-size:28px;font-weight:700}
 .art.badged{overflow:visible}.art.badged>img{border-radius:inherit}
 .stbadge{position:absolute;z-index:2;left:-10px;bottom:-10px;width:22%;aspect-ratio:1;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.9);box-shadow:0 6px 18px rgba(0,0,0,.55);background:#fff}
@@ -3139,6 +3205,7 @@ const MAEP_ED_LABELS = {
   config_entry_id: 'Music Assistant config entry ID',
   language: 'Language',
   artist_tap: 'Tapping an artist',
+  album_tap: 'Tapping an album',
   color_theme: 'Color',
   station_badge: 'Show the station logo on the song cover (radio)',
   discover_rows: 'Discover page rows',
@@ -3178,6 +3245,7 @@ const MAEP_ED_HELP = {
   color_theme: 'The accent color of buttons, bars and highlights.',
   station_badge: 'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.',
   artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
+  album_tap: 'Show its songs first, or start playing the album right away.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
 
@@ -3232,6 +3300,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'color_theme', selector: { select: { mode: 'dropdown', options: [['', 'Green'], ['pink', 'Pink'], ['blue', 'Blue'], ['purple', 'Purple'], ['orange', 'Orange'], ['teal', 'Teal']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'station_badge', selector: { boolean: {} } },
         { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
@@ -3413,7 +3482,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
