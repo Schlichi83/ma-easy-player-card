@@ -559,7 +559,7 @@ class MAEasyPlayerCard extends HTMLElement {
   connectedCallback() {
     if (this._preview) this._pvFit();
     this._lastTouch = Date.now();
-    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
+    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); this._radioStaleTick(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
   }
 
@@ -1252,6 +1252,19 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._config.this_device) { this._tdMsKey = null; this._tdSession(); }
   }
 
+  _radioStaleLim() { return this._config.radio_stale == null ? 420 : Math.max(0, Number(this._config.radio_stale) || 0); }
+  _radioStale(player, key) {
+    const R = this._radioSeen || (this._radioSeen = {}), r = R[player];
+    if (!r || r.key !== key) { R[player] = { key, at: Date.now() }; return false; }
+    const lim = this._radioStaleLim();
+    return !!lim && Date.now() - r.at >= lim * 1000;
+  }
+  /* Called every second: redraw once a radio song turns stale. */
+  _radioStaleTick() {
+    const lm = this._lastMeta; if (!lm || !lm.live || lm.stale) return;
+    const r = this._radioSeen && this._radioSeen[lm.player], lim = this._radioStaleLim();
+    if (r && lim && Date.now() - r.at >= lim * 1000) { this._sig = null; this._onHass(); }
+  }
   /* Music Assistant briefly reports idle/no title between songs; hold the last song on screen for a few seconds. */
   _nowMeta(s) {
     const a = s.attributes;
@@ -1259,16 +1272,25 @@ class MAEasyPlayerCard extends HTMLElement {
     if (['playing', 'paused', 'buffering'].includes(s.state) && a.media_title) {
       let title = a.media_title, artist = a.media_artist, album = a.media_album_name;
       const live = this._isLiveRaw(s), kind = this._kindOf(s);
+      let stale = false, stalePic = '';
       if (live) {
         /* Radio: tidy coded lines. A talk station sends just the show's name: show it, with the station under it. */
         const c = radioClean(title, artist);
         if (!c) { title = album || String(title || '').replace(/\s+\w+\s*=.*$/, '') || T_('Live radio'); artist = ''; album = album && title !== album ? album : ''; }
         else { title = c.title; artist = c.artist; if (album && album.toLowerCase() === title.toLowerCase()) album = ''; }
+        /* Some stations keep the last song's title through ads, news and weather. After radio_stale seconds
+           (default 420) with the same song, show the station again instead. */
+        stale = !!c && this._radioStale(s.entity_id, title + '|' + artist);
+        if (stale) {
+          const it = this._item[a.media_content_id] || {};
+          title = it.name || a.media_album_name || T_('Live radio'); artist = ''; album = '';
+          stalePic = it.img || '';
+        }
       }
       /* Episodes and books keep their own picture (no song-cover lookup); a show with none gets Apple's cover. */
-      let pic = kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
+      let pic = stale ? (stalePic || artSrc(a)) : kind ? artSrc(a) : this._artFor(artSrc(a), title, artist);
       if (kind && !pic) pic = this._podArt(album || artist || '');
-      this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id };
+      this._lastMeta = { player: s.entity_id, title, artist, album, pic, dur: a.media_duration, live, kind, uri: a.media_content_id, stale };
       this._lastAt = Date.now();
       return this._lastMeta;
     }
@@ -2198,7 +2220,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let r = null;
     try { r = await this._ma('music/item_by_uri', { uri }); } catch (e) { /* not a Music Assistant item */ }
     const md = (r && r.metadata) || {};
-    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '', imgId: r && r.media_type === 'radio' ? this._imgIdOf(r) : '' };
+    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '', imgId: r && r.media_type === 'radio' ? this._imgIdOf(r) : '', name: r && r.media_type === 'radio' ? r.name : '' };
     if (r && this._view === 'now') { this._sig = null; this._onHass(); }
   }
   async _favToggle() {
@@ -3216,6 +3238,7 @@ const MAEP_ED_LABELS = {
   artist_tap: 'Tapping an artist',
   album_tap: 'Tapping an album',
   return_to_now: 'Back to Now Playing after (seconds)',
+  radio_stale: 'Radio: show the station after (seconds)',
   color_theme: 'Color',
   station_badge: 'Show the station logo on the song cover (radio)',
   discover_rows: 'Discover page rows',
@@ -3256,6 +3279,7 @@ const MAEP_ED_HELP = {
   station_badge: 'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.',
   artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   album_tap: 'Show its songs first, or start playing the album right away.',
+  radio_stale: 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.',
   return_to_now: 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
@@ -3311,6 +3335,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'color_theme', selector: { select: { mode: 'dropdown', options: [['', 'Green'], ['pink', 'Pink'], ['blue', 'Blue'], ['purple', 'Purple'], ['orange', 'Orange'], ['teal', 'Teal']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'station_badge', selector: { boolean: {} } },
         { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'radio_stale', selector: { number: { min: 0, max: 1800, step: 30, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'return_to_now', selector: { number: { min: 0, max: 1800, step: 10, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
@@ -3494,7 +3519,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
