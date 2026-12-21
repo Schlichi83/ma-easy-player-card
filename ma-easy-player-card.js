@@ -1620,13 +1620,14 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!q) { S.results = null; S.busy = false; this._refreshResults(); return; }
     S.busy = true; this._refreshResults();
     const my = ++this._searchSeq;
-    const data = { config_entry_id: this._maEntry, name: q, limit: 12 };
+    const lim = Math.max(1, Math.min(200, +this._config.search_limit || 12));
+    const data = { config_entry_id: this._maEntry, name: q, limit: lim };
     if (S.type !== 'all' && S.type !== 'podcast') data.media_type = [S.type];
     const wantPods = (S.type === 'all' || S.type === 'podcast') && this._mqEntry && this._menuOn('podcasts');
     let r = {}, failed = null;
     await Promise.all([
       S.type === 'podcast' ? null : this._svc('music_assistant', 'search', data, null, true).then((x) => { r = Object.assign(r, x || {}); }).catch((e) => { failed = e; }),
-      wantPods ? this._ma('music/search', { search_query: q, media_types: ['podcast'], limit: 12 }).then((x) => { r.podcasts = (x && x.podcasts) || []; }).catch(() => {}) : null,
+      wantPods ? this._ma('music/search', { search_query: q, media_types: ['podcast'], limit: lim }).then((x) => { r.podcasts = (x && x.podcasts) || []; }).catch(() => {}) : null,
     ]);
     if (my !== this._searchSeq) return;
     /* Your own library first in each row, then the streaming services' matches. */
@@ -2830,7 +2831,7 @@ const MAEP_ED_DEFAULTS = {
   favorites: true, power_buttons: true, transcripts: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
   instant_mix: true, equalizer: true, sleep_timer: true, queue_settings: true, mix_size: 50, mix_provider: 'plex',
-  discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
+  discover_rows: 12, search_limit: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
 };
 const MAEP_ED_LABELS = {
   entity: 'Default speaker',
@@ -2882,6 +2883,7 @@ const MAEP_ED_LABELS = {
   genre_limit: 'Genres shown on Discover',
   genre_min_tracks: 'Hide genres with fewer songs than',
   genre_shuffle_size: 'Genre shuffle length (songs)',
+  search_limit: 'Search results per type',
 };
 const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
@@ -2910,6 +2912,7 @@ const MAEP_ED_HELP = {
   sendspin_library: 'Leave empty: it’s found next to the card file, or downloaded from GitHub.',
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
+  search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
 };
 
 class MAEasyPlayerCardEditor extends HTMLElement {
@@ -3016,6 +3019,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'genre_limit', selector: num(1, 100, 1) },
         { name: 'genre_min_tracks', selector: num(0, 500, 1) },
         { name: 'genre_shuffle_size', selector: num(10, 500, 10) },
+        { name: 'search_limit', selector: num(5, 200, 5) },
       ] },
     ];
     return out;
