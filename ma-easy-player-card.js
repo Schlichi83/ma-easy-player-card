@@ -186,8 +186,14 @@ const parseLrc = (txt) => {
 /* Tidy what a radio station says is on air. Some stations (iHeart's, e.g. KIIS FM) send a coded line such as
    'Artist - text="Song" song_spot="M" …'; others send the show's name as both title and artist.
    Returns { artist, title } (artist may be ''), or null when nothing readable is left. */
+const radioCase = (x) => (x.length > 3 && x === x.toUpperCase() && /\p{Lu}{2}/u.test(x) ? x.toLowerCase().replace(/(^|[\s,(&/-])(\p{L})/gu, (m, p, c) => p + c.toUpperCase()) : x);
 const radioClean = (title, artist) => {
   let t = String(title || '').trim(), a = String(artist || '').trim();
+  /* Some stations (e.g. RDS) send "Song*TITLE*ARTIST*YEAR*id", in capitals. */
+  const rds = /^(?:song|music)\*([^*]+)\*([^*]*)\*/i.exec(t);
+  if (rds) { t = radioCase(rds[1].trim()); if (!a) a = radioCase(rds[2].trim()); }
+  /* "*** Beitrag" and the like: a talk segment, not a song. */
+  if (/^\*{2,}/.test(t)) return null;
   const codes = /\s+\w+\s*=\s*\\?".*$/;
   if (/\w+\s*=\s*\\?"/.test(t)) {
     const i = t.indexOf('text=');
