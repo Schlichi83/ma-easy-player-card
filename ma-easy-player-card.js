@@ -1227,8 +1227,9 @@ class MAEasyPlayerCard extends HTMLElement {
     const heart = active && uri && !kind && this._favShow() && typeof it.fav === 'boolean'
       ? `<button class="favbtn ${it.fav ? 'on' : ''}" data-a="fav" aria-pressed="${it.fav}" aria-label="${it.fav ? T_('Remove from favorites') : T_('Add to favorites')}" title="${it.fav ? T_('Favorite') : T_('Add to favorites')}">${it.fav ? I.heartOn : I.heart}</button>` : '';
     /* Radio: the station's logo as a small badge on the song's cover (not when the cover already is the logo). */
-    const stImg = live && pic && it.img && !(location.protocol === 'https:' && /^http:/i.test(it.img))
-      && !String(pic).includes(it.img) && !String(pic).includes(encodeURIComponent(it.img)) ? it.img : '';
+    const shown = String(a.entity_picture || '') + ' ' + String(pic || '');
+    const stImg = live && pic && it.img && m.artist && !(location.protocol === 'https:' && /^http:/i.test(it.img))
+      && !(it.imgId && shown.includes(it.imgId)) && !shown.includes(it.img) && !shown.includes(encodeURIComponent(it.img)) ? it.img : '';
     const badge = stImg && this._config.station_badge !== false ? `<span class="stbadge"><img src="${esc(stImg)}" alt="" onerror="this.parentNode.remove()"></span>` : '';
     const trOk = kind === 'episode' && this._config.transcripts !== false && it.tr;
     const panel = trOk && this._trOn && (!this._config.display_only || this._lyrOn()) ? `<div class="art lyr">${this._htmlTranscript(uri)}</div>`
@@ -1317,6 +1318,11 @@ class MAEasyPlayerCard extends HTMLElement {
   /* ---------------- discover ---------------- */
   /* Artwork from Music Assistant comes through its image proxy (ma_url, default this host on port 8095). */
   _maUrl() { return (this._config.ma_url || (location.protocol + '//' + location.hostname + ':8095')).replace(/\/$/, ''); }
+  /* Music Assistant's imageproxy id of an item's picture, to tell whether the player shows that same picture. */
+  _imgIdOf(it) {
+    const im = it && (it.image || (it.metadata && it.metadata.images && (it.metadata.images.find((x) => x.type === 'thumb') || it.metadata.images[0])));
+    return (im && typeof im === 'object' && im.proxy_id) || '';
+  }
   _imgOf(it) {
     if (!it) return '';
     let im = it.image;
@@ -1957,7 +1963,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let r = null;
     try { r = await this._ma('music/item_by_uri', { uri }); } catch (e) { /* not a Music Assistant item */ }
     const md = (r && r.metadata) || {};
-    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '' };
+    this._item[uri] = { fav: r && typeof r.favorite === 'boolean' ? r.favorite : (r ? false : null), tr: !!(md.has_transcript || md.transcript || (md.transcript_cues && md.transcript_cues.length)), type: r && r.media_type, img: r && r.media_type === 'radio' ? this._imgOf(r) : '', imgId: r && r.media_type === 'radio' ? this._imgIdOf(r) : '' };
     if (r && this._view === 'now') { this._sig = null; this._onHass(); }
   }
   async _favToggle() {
