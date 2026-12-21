@@ -1591,7 +1591,7 @@ class MAEasyPlayerCard extends HTMLElement {
   _recentItems() {
     const n = this._recentCount(), P = this._player;
     if (!n || !this._mqEntry || !P) return null;
-    const r = this._recent;
+    const r = this._recentPlayed;
     if (!r || r.P !== P || (Date.now() - r.at > 60000 && !this._recentBusy)) this._loadRecent(P, n);
     return r && r.P === P ? r.items : null;
   }
@@ -1610,7 +1610,7 @@ class MAEasyPlayerCard extends HTMLElement {
         out.push({ uri: it.uri, t: it.media_type, name: it.name, img: this._imgOf(it) });
         if (out.length >= n) break;
       }
-      this._recent = { P, at: Date.now(), items: out };
+      this._recentPlayed = { P, at: Date.now(), items: out };
     } finally { this._recentBusy = false; }
     if (this._view === 'now' && this._player === P && !this._volDrag && !this._swiping) this._renderView();
   }
@@ -2929,7 +2929,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'altrack': this._playAlbumFrom(+b.dataset.i); break;
       case 'recplay': {
         if (!P) break;
-        this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n); this._recent = null;
+        this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n); this._recentPlayed = null;
         setTimeout(() => this._loadQueue(), 2500);
         break;
       }
