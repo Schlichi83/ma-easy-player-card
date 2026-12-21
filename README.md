@@ -317,6 +317,7 @@ include:
 | `stop_all_script` | string | none | Script to run for **Stop all music**. |
 | `show_stop_all` | boolean | `true` | Set to `false` to hide the **Stop all music** button. |
 | `volume_step` | number | `5` | Volume change per − / + press. |
+| `group_volume` | boolean | `true` | When the selected speaker plays to a group, the volume bar and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute. Uses Music Assistant's own group volume when Music Assistant Queue Actions is installed. Set to `false` to control only the selected speaker. |
 | `pinned` | list | `[]` | Speakers listed first on the Speakers screen. |
 | `presets` | list | `[]` | One-tap groups (`name`, `leader`, `members`). |
 | `exclude` | list | `[]` | Speakers hidden from the Speakers screen. |
