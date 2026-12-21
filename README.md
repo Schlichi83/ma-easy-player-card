@@ -337,6 +337,7 @@ include:
 | `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
 | `color_theme` | string | green | Accent color: `pink` (pink-red), `blue`, `purple`, `orange` or `teal`. |
 | `station_badge` | boolean | `true` | Radio: shows the station logo as a small badge on the song's cover. |
+| `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
