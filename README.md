@@ -32,6 +32,21 @@ What that means for you:
 
 ---
 
+## What's new in 2.13.0
+
+A big release, mostly from @Schlichi83. Thank you!
+
+- **Color themes.** Pick the card's accent color under Layout and buttons → Color: green (as before), pink, blue, purple, orange or teal. Radio covers can also show the station's logo as a small badge. Thanks to @Schlichi83 (#12).
+- **Artist and album pages.** Tapping an artist shows all their albums, and tapping an album or playlist opens its song list. Each page has its own Play button, and the play button on a tile still plays right away. You can switch back to "tap plays it" under Advanced. Thanks to @Schlichi83 (#15, #17).
+- **Long-press menu.** Long-press (or right-click) a song, album, playlist, artist or station for Play, Shuffle, Play next, Add to queue and Add to favorites, like the Easy Music Player app.
+- **Recently heard.** When nothing is playing, Now Playing shows the artists, albums and playlists you played last, one tap away. Thanks to @Schlichi83 (#17).
+- **Swipe the cover** left for the next song, right for the previous one. Thanks to @Schlichi83 (#17).
+- **Back to Now Playing.** On wall tablets, the card can return to Now Playing after a set time without a touch (Advanced → Back to Now Playing). Thanks to @Schlichi83 (#17).
+- **Seek like the Music Assistant app.** Drag the song's progress bar to jump anywhere in it. Thanks to @Schlichi83 (#11).
+- **Radio:** song titles in RDS style are read correctly, "***" lines count as talk, and a station that stops updating falls back to its own name and logo. Thanks to @Schlichi83 (#13, #17).
+- **Podcasts pick up where you left off.** Thanks to @Schlichi83 (#14).
+- **Fixes:** the middle layout no longer flickers at some heights (thanks to @Schlichi83, #16); the volume bar has full room while nothing plays; and on narrow phones Lyrics, Instant mix and Up next stay on one line.
+
 ## What's new in 2.12.1
 
 - **German, and a language option.** The card now speaks German: menus, buttons, messages and the visual editor. It follows the language of your Home Assistant profile, or you can pick one per card under Advanced → Language. Other languages can be added the same way. Thanks to @Schlichi83 (#8).
@@ -257,7 +272,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.12.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.13.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -358,6 +373,15 @@ include:
 | `genre_shuffle_size` | number | `100` | Discover: songs queued when you shuffle a genre. |
 | `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
 | `language` | string | automatic | Language of the card's text: follows your Home Assistant profile, or set `en` or `de`. Anything not yet translated stays in English. |
+| `color_theme` | string | green | Accent color: `pink` (pink-red), `blue`, `purple`, `orange` or `teal`. |
+| `station_badge` | boolean | `true` | Radio: shows the station logo as a small badge on the song's cover. |
+| `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
+| `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
+| `playlist_tap` | string | songs | Tapping a playlist opens its song list (tap a song to play from there); `play` starts it right away instead. The play button on album, playlist and artist tiles always plays right away. |
+| `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
+| `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
+| `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
+| `recent_count` | number | `6` | While nothing plays, Now Playing shows "Recently heard" from Music Assistant's play log (this speaker first, then the rest; songs left out). 0 = off. Needs mass_queue. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
