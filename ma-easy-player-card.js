@@ -642,6 +642,12 @@ class MAEasyPlayerCard extends HTMLElement {
       e.preventDefault(); clearTimeout(this._searchT); this._remember(e.target.value); e.target.blur(); this._runSearch();
     });
     root.addEventListener('pointerdown', (e) => this._onPress(e));
+    /* Right-click (and a browser's own long-press menu) opens the same menu. */
+    root.addEventListener('contextmenu', (e) => {
+      const t = e.target.closest && e.target.closest('[data-a="playitem"]'); if (!t) return;
+      e.preventDefault();
+      if (Date.now() - (this._menuAt || 0) > 1000) { clearTimeout(this._pressT); this._itemMenu(t); }
+    });
     root.addEventListener('pointerdown', (e) => this._volDragStart(e));
     root.addEventListener('pointerdown', (e) => this._seekDragStart(e));
     root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
@@ -2288,6 +2294,53 @@ class MAEasyPlayerCard extends HTMLElement {
     } catch (e) { it.fav = !on; this._sig = null; this._onHass(); this._toast(T_('Couldn’t change the favorite: {0}', (e && e.message) || e), true); }
   }
 
+  /* The long-press menu on a tile. */
+  async _itemMenu(t) {
+    this._menuAt = Date.now();
+    const uri = t.dataset.uri, type = t.dataset.t, name = t.dataset.n || '';
+    if (!uri) return;
+    const song = type === 'track' || type === 'podcast_episode', canFav = type !== 'radio' && !!this._mqEntry;
+    let fav = null;
+    if (canFav) {
+      /* Look up whether it's a favorite, but don't keep the menu waiting more than a moment. */
+      const r = await Promise.race([this._ma('music/item_by_uri', { uri }).catch(() => null), new Promise((ok) => setTimeout(() => ok(undefined), 700))]);
+      if (r && typeof r.favorite === 'boolean') fav = r.favorite;
+    }
+    const opts = [['play', T_('Play'), 'green']];
+    if (!song && type !== 'radio') opts.push(['shuffle', T_('Shuffle')]);
+    opts.push(['next', T_('Play next')], ['add', T_('Add to queue')]);
+    if (type === 'artist' && this._config.artist_tap === 'play') opts.push(['open', T_('Show their albums')]);
+    if (canFav) opts.push(['fav', fav ? T_('Remove from favorites') : T_('Add to favorites')]);
+    const v = await this._askChoice(name, opts);
+    if (!v) return;
+    if (v === 'open') { this._openArtist(uri, name, t.querySelector('img') && t.querySelector('img').src); return; }
+    if (v === 'fav') { this._favSet(uri, type, !fav); return; }
+    const P = this._player;
+    if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
+    if (v === 'shuffle') { try { await this._svc('media_player', 'shuffle_set', { shuffle: true }, { entity_id: P }); } catch (e) { /* play anyway */ } }
+    const enq = v === 'next' ? 'next' : v === 'add' ? 'add' : null;
+    this._playItem(uri, type, name, enq || undefined);
+    if (!enq) { this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); }
+    else setTimeout(() => this._loadQueue(), 1500);
+  }
+  /* Mark any item as a favorite in Music Assistant, or not (same commands as the heart on Now Playing). */
+  async _favSet(uri, type, on) {
+    try {
+      try { await this._ma('music/favorites/set_item', { item: uri, favorite: on ? true : null }); }
+      catch (e) {
+        if (on) await this._ma('music/favorites/add_item', { item: uri });
+        else {
+          const r = await this._ma('music/item_by_uri', { uri });
+          const id = r && r.provider === 'library' ? r.item_id : String(uri).split('/').pop();
+          await this._ma('music/favorites/remove_item', { media_type: type, library_item_id: String(id) });
+        }
+      }
+      if (this._item[uri]) this._item[uri].fav = on;
+      Object.keys(this._libFav).forEach((k) => { if (this._libFav[k]) this._lib[k] = null; });
+      this._toast(on ? T_('Added to favorites') : T_('Removed from favorites'));
+    } catch (e) { this._toast(T_('Couldn’t change the favorite: {0}', (e && e.message) || e), true); }
+  }
+
   /* ---------------- speaker power ---------------- */
   /* power_buttons (default true): a power button on the Speakers screen for speakers Music Assistant can switch on and off
      (a power control set in Music Assistant, e.g. a receiver or TV through Home Assistant). */
@@ -2634,6 +2687,18 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _onPress(e) {
+    const t = e.target.closest && e.target.closest('[data-a="playitem"]');
+    if (t && (e.button == null || e.button === 0)) {
+      /* Long-press a song, album, playlist, artist or station for Play / Shuffle / Play next / Add to queue / Favorite,
+         like the Easy Music app. Moving the finger (scrolling) cancels it. */
+      clearTimeout(this._pressT);
+      const x0 = e.clientX, y0 = e.clientY;
+      const off = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); clearTimeout(this._pressT); };
+      const mv = (ev) => { if (Math.abs(ev.clientX - x0) > 10 || Math.abs(ev.clientY - y0) > 10) off(); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off);
+      this._pressT = setTimeout(() => { off(); this._suppressClick = true; this._itemMenu(t); }, 550);
+      return;
+    }
     const b = e.target.closest && e.target.closest('[data-a="preset"]');
     if (!b) return;
     clearTimeout(this._pressT);
