@@ -2498,11 +2498,14 @@ class MAEasyPlayerCard extends HTMLElement {
     const opts = [['play', T_('Play'), 'green']];
     if (!song && type !== 'radio') opts.push(['shuffle', T_('Shuffle')]);
     opts.push(['next', T_('Play next')], ['add', T_('Add to queue')]);
+    /* When a tap plays right away (artist_tap / album_tap / playlist_tap: play), the menu offers the page instead. */
     if (type === 'artist' && this._config.artist_tap === 'play') opts.push(['open', T_('Show their albums')]);
+    if ((type === 'album' && !this._albumTapOn()) || (type === 'playlist' && this._config.playlist_tap === 'play')) opts.push(['songs', T_('Show the songs')]);
     if (canFav) opts.push(['fav', fav ? T_('Remove from favorites') : T_('Add to favorites')]);
     const v = await this._askChoice(name, opts);
     if (!v) return;
     if (v === 'open') { this._openArtist(uri, name, t.querySelector('img') && t.querySelector('img').src); return; }
+    if (v === 'songs') { const sb = t.querySelector('.tsub'); this._openAlbum(uri, name, t.querySelector('img') && t.querySelector('img').src, sb ? sb.textContent : ''); return; }
     if (v === 'fav') { this._favSet(uri, type, !fav); return; }
     const P = this._player;
     if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
@@ -3824,6 +3827,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
 /* German. Keys are the English texts used in the card; see T_() at the top of this file. */
 const MAEP_STRINGS = {
   de: {
+    'Show the songs': 'Titel zeigen',
     'Group volume': 'Gruppenlautstärke', 'Volume': 'Lautstärke', 'Group volume down': 'Gruppe leiser', 'Group volume up': 'Gruppe lauter',
     'Mute the group': 'Gruppe stummschalten', 'Unmute the group': 'Ton der Gruppe an', "Each speaker's volume": 'Lautstärke der einzelnen Lautsprecher',
     "Show each speaker's volume": 'Lautstärke der einzelnen Lautsprecher zeigen', "Hide each speaker's volume": 'Lautstärke der einzelnen Lautsprecher ausblenden',
