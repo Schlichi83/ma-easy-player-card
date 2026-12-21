@@ -2362,6 +2362,8 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!b && this._fs) { this._setFs(false); return; }
     if (!b) return;
     if (this._suppressClick) { this._suppressClick = false; return; }
+    /* The click that ends a drag can land on another control (e.g. play/pause under the progress bar): ignore it. */
+    if (Date.now() - Math.max(this._seekDragEnd || 0, this._volDragEnd || 0) < 400) return;
     const a = b.dataset.a, P = this._player, H = this._hass;
     const tgt = { entity_id: P };
     switch (a) {
