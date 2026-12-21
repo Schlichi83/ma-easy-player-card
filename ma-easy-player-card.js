@@ -945,16 +945,17 @@ class MAEasyPlayerCard extends HTMLElement {
     const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); this._volSet(ent, v).catch(() => {}); };
     const move = (ev) => {
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
-      if (!moved) { moved = true; this._volDrag = true; }
+      if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
       v = at(ev);
       if (fill) fill.style.width = Math.round(v * 100) + '%';
-      const wait = 300 - (Date.now() - sentAt);
+      const wait = 150 - (Date.now() - sentAt);
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
     const end = () => {
       b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end);
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
+      if (fill) fill.style.transition = '';
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
