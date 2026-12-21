@@ -945,6 +945,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let moved = false, v = at(e), sentAt = 0, sentV = -1, timer = null;
     const send = () => { clearTimeout(timer); timer = null; if (Math.abs(v - sentV) < 0.005) return; sentV = v; sentAt = Date.now(); this._volSet(ent, v).catch(() => {}); };
     const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       if (!moved) { moved = true; this._volDrag = true; if (fill) fill.style.transition = 'none'; }
       v = at(ev);
@@ -952,20 +953,21 @@ class MAEasyPlayerCard extends HTMLElement {
       const wait = 150 - (Date.now() - sentAt);
       if (wait <= 0) send(); else if (!timer) timer = setTimeout(send, wait);
     };
-    const end = () => {
-      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); b.removeEventListener('lostpointercapture', end);
-      try { if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const end = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
       if (!moved) return; /* a plain tap: the click handler sets the volume */
       send();
       if (fill) fill.style.transition = '';
       this._volDrag = false; this._volDragEnd = Date.now();
       setTimeout(() => { this._sig = null; this._onHass(); }, 800);
     };
-    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
+    /* Listen on the window instead of capturing the pointer: Fully Kiosk's WebView sometimes kept a captured
+       touch, so the first tap after a drag was lost and pages stopped scrolling until a reload. */
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   /* Drag the progress bar to scrub: the fill and the time follow the finger, and the jump is sent once on release
-     (seeking on every move would make the speaker stutter). A plain tap still seeks via the click handler. */
+     (seeking on every move would make the speaker stutter). A plain tap seeks on release. */
   _seekDragStart(e) {
     const b = e.target.closest && e.target.closest('[data-a="seek"]');
     const P = this._player;
@@ -977,6 +979,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const x0 = e.clientX;
     let moved = false, v = at(e);
     const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       if (!moved) { moved = true; this._seekDrag = true; b.classList.add('drag'); if (fill) fill.style.transition = 'none'; }
       v = at(ev);
@@ -984,9 +987,13 @@ class MAEasyPlayerCard extends HTMLElement {
       if (t) t.textContent = fmt(v * d);
     };
     const end = (ev) => {
-      b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); b.removeEventListener('lostpointercapture', end);
-      try { if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      if (!moved) return; /* a plain tap: the click handler seeks */
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      if (!moved) {
+        /* a plain tap: seek here (not in the click handler, which the WebView sometimes doesn't send) */
+        if (ev.type === 'pointerup') { this._seekDragEnd = Date.now(); this._do(this._seek(P, at(ev) * d)); }
+        return;
+      }
       b.classList.remove('drag');
       this._seekDragEnd = Date.now();
       if (ev.type !== 'pointerup') { this._seekDrag = false; if (fill) fill.style.transition = ''; return; }
@@ -995,8 +1002,9 @@ class MAEasyPlayerCard extends HTMLElement {
         setTimeout(() => { this._seekDrag = false; if (fill) fill.style.transition = ''; this._sig = null; this._onHass(); }, 1200);
       });
     };
-    try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end);
+    /* Listen on the window instead of capturing the pointer: Fully Kiosk's WebView sometimes kept a captured
+       touch, so the first tap after a drag was lost and pages stopped scrolling until a reload. */
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted() {
