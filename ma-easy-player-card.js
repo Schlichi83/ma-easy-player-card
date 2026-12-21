@@ -503,7 +503,8 @@ class MAEasyPlayerCard extends HTMLElement {
   setConfig(config) {
     this._config = Object.assign({ stop_all_script: null, exclude: [], presets: [], volume_step: 5 }, config || {});
     maepSetLang(this._hass, this._config);
-    if (this._config.color_theme === 'pink') this.dataset.maepTheme = 'pink'; else delete this.dataset.maepTheme;
+    const th = String(this._config.color_theme || '').toLowerCase();
+    if (['pink', 'blue', 'purple', 'orange', 'teal'].includes(th)) this.dataset.maepTheme = th; else delete this.dataset.maepTheme;
     /* min_height: lower the card's minimum height for small screens (default 640). */
     if (this._config.min_height != null) { const mh = Number(this._config.min_height) || 0; this.style.setProperty('--maep-minh', mh + 'px'); this.style.setProperty('--maep-npminh', Math.max(0, mh - 80) + 'px'); }
     else { this.style.removeProperty('--maep-minh'); this.style.removeProperty('--maep-npminh'); }
@@ -2550,6 +2551,10 @@ const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
 :host{display:block;height:100%;--g:#4ADE80;--gl:#BBF7D0;--gl2:#86EFAC;--gd:#15803D;--gink:#06120A;--grgb:74,222,128;--c:#8BE9FF;--crgb:139,233,255;--r:#F87171;--tx:#F3F5FF;--mut:rgba(226,232,255,.68);--glass:linear-gradient(150deg,rgba(255,255,255,.11),rgba(255,255,255,.035) 42%,rgba(255,255,255,.065));--bd:1px solid rgba(255,255,255,.13)}
 :host([data-maep-theme=pink]){--g:#FF4D6D;--gl:#FFC2CE;--gl2:#FF9EB5;--gd:#C9184A;--gink:#2A0610;--grgb:255,77,109;--c:#FF9EB5;--crgb:255,158,181}
+:host([data-maep-theme=blue]){--g:#60A5FA;--gl:#DBEAFE;--gl2:#93C5FD;--gd:#1D4ED8;--gink:#06101F;--grgb:96,165,250;--c:#A5F3FC;--crgb:165,243,252}
+:host([data-maep-theme=purple]){--g:#A78BFA;--gl:#EDE9FE;--gl2:#C4B5FD;--gd:#6D28D9;--gink:#12081F;--grgb:167,139,250;--c:#F0ABFC;--crgb:240,171,252}
+:host([data-maep-theme=orange]){--g:#FB923C;--gl:#FFEDD5;--gl2:#FDBA74;--gd:#C2410C;--gink:#1F0D03;--grgb:251,146,60;--c:#FDE68A;--crgb:253,230,138}
+:host([data-maep-theme=teal]){--g:#2DD4BF;--gl:#CCFBF1;--gl2:#5EEAD4;--gd:#0F766E;--gink:#03140F;--grgb:45,212,191;--c:#93C5FD;--crgb:147,197,253}
 *{box-sizing:border-box}
 button{font-family:inherit;cursor:pointer;color:inherit}
 button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
@@ -3027,7 +3032,7 @@ const MAEP_ED_HELP = {
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
   search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
-  color_theme: 'Green, or pink-red.',
+  color_theme: 'The accent color of buttons, bars and highlights.',
   station_badge: 'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
@@ -3080,7 +3085,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'background_blur', selector: { number: { min: 0, max: 150, step: 5, mode: 'slider', unit_of_measurement: 'px' } } },
         { name: 'min_art_width', selector: { number: { min: 0, max: 1000, step: 50, mode: 'box', unit_of_measurement: 'px' } } },
         { name: 'show_playing_on', selector: { boolean: {} } },
-        { name: 'color_theme', selector: { select: { mode: 'dropdown', options: [{ value: '', label: T_('Green') }, { value: 'pink', label: T_('Pink') }] } } },
+        { name: 'color_theme', selector: { select: { mode: 'dropdown', options: [['', 'Green'], ['pink', 'Pink'], ['blue', 'Blue'], ['purple', 'Purple'], ['orange', 'Orange'], ['teal', 'Teal']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'station_badge', selector: { boolean: {} } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
@@ -3391,7 +3396,7 @@ const MAEP_STRINGS = {
     'Leave empty: it’s found next to the card file, or downloaded from GitHub.': 'Leer lassen: Die Datei wird neben der Kartendatei gefunden oder von GitHub geladen.',
     'Leave empty to use this address on port 8095.': 'Leer lassen, um diese Adresse mit Port 8095 zu nutzen.',
     'Search results per type': 'Suchergebnisse pro Art', 'How many songs, artists, albums, … Search shows of each kind. The default is 12.': 'Wie viele Songs, Künstler, Alben, … die Suche jeweils zeigt. Standard ist 12.',
-    'Green': 'Grün', 'Pink': 'Pink-Rot', 'Color': 'Farbe', 'Green, or pink-red.': 'Grün oder Pink-Rot.',
+    'Green': 'Grün', 'Pink': 'Pink-Rot', 'Color': 'Farbe', 'The accent color of buttons, bars and highlights.': 'Die Akzentfarbe von Tasten, Balken und Hervorhebungen.', 'Blue': 'Blau', 'Purple': 'Lila', 'Orange': 'Orange', 'Teal': 'Türkis',
     'Show the station logo on the song cover (radio)': 'Senderlogo auf dem Song-Cover zeigen (Radio)',
     'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.': 'Spielt ein Radiosender einen Song mit eigenem Cover, erscheint das Senderlogo als kleines Abzeichen darauf.',
     'Leave empty to find it automatically.': 'Leer lassen, dann wird sie automatisch gefunden.',
