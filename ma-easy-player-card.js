@@ -964,7 +964,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderTop() {
-    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : this._view === 'album' ? T_('Album') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
+    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : this._view === 'album' ? T_(this._album && this._album.kind === 'playlist' ? 'Playlist' : 'Album') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
     this._$('.top').innerHTML = `
       <h2 class="vtitle">${esc(title)}</h2>
       <div class="topbtns">
@@ -1669,7 +1669,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const round = it.media_type === 'artist';
     const sub = it.media_type === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
     return `<button class="tile" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
 
@@ -1706,7 +1706,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const sub = (it.artists && it.artists[0] && it.artists[0].name) || '';
     const img = this._imgOf(it);
     return `<button class="tile dt" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub && it.media_type !== 'artist' ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlDiscover() {
@@ -1806,36 +1806,43 @@ class MAEasyPlayerCard extends HTMLElement {
   async _openAlbum(uri, name, img, sub) {
     if (this._view !== 'album') this._albumFrom = this._view;
     if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
-    const A = this._album = { uri, name, img, sub, tracks: null };
+    const m = /^([^:]+):\/\/(album|playlist)\/(.+)$/.exec(uri || '');
+    const kind = m ? m[2] : 'album';
+    const A = this._album = { uri, name, img, sub, kind, tracks: null };
     this._view = 'album'; this._renderAll(); this._$('.view').scrollTop = 0;
-    const m = /^([^:]+):\/\/album\/(.+)$/.exec(uri || '');
     let list = [];
     if (m) {
-      try { list = (await this._ma('music/albums/album_tracks', { item_id: m[2], provider_instance_id_or_domain: m[1], in_library_only: false })) || []; }
-      catch (e) { list = []; }
+      try {
+        list = (await (kind === 'playlist'
+          ? this._ma('music/playlists/playlist_tracks', { item_id: m[3], provider_instance_id_or_domain: m[1] })
+          : this._ma('music/albums/album_tracks', { item_id: m[3], provider_instance_id_or_domain: m[1], in_library_only: false }))) || [];
+      } catch (e) { list = []; }
     }
-    A.tracks = list.filter((t) => t && t.uri)
-      .sort((x, y) => ((+x.disc_number || 1) - (+y.disc_number || 1)) || ((+x.track_number || 0) - (+y.track_number || 0)));
+    list = list.filter((t) => t && t.uri);
+    /* a playlist keeps its own order; an album goes by disc and track number */
+    A.tracks = kind === 'playlist' ? list
+      : list.sort((x, y) => ((+x.disc_number || 1) - (+y.disc_number || 1)) || ((+x.track_number || 0) - (+y.track_number || 0)));
     if (this._view === 'album' && this._album === A) this._renderView();
   }
   _htmlAlbum() {
     const A = this._album || {}, tr = A.tracks;
-    const discs = tr && new Set(tr.map((t) => +t.disc_number || 1)).size > 1;
+    const pl = A.kind === 'playlist';
+    const discs = !pl && tr && new Set(tr.map((t) => +t.disc_number || 1)).size > 1;
     const total = tr ? tr.reduce((n, t) => n + (+t.duration || 0), 0) : 0;
     return `<div class="libhead"><button class="pill sm" data-a="alback">${I.back}<span>${esc(this._backLabel(this._albumFrom))}</span></button>
-        <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play album'))}</span></button></div>
+        <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-t="${pl ? 'playlist' : 'album'}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_(pl ? 'Play playlist' : 'Play album'))}</span></button></div>
       <div class="ahead alb">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
       ${!tr ? '<div class="loading">' + T_('Loading…') + '</div>' : !tr.length ? '<p class="muted">' + T_('No songs found.') + '</p>'
         : `<div class="tracks alist">${tr.map((t, i) => `<div class="trow">
           <button class="tmain" data-a="altrack" data-i="${i}" data-n="${esc(t.name)}">
-            <span class="tnum">${discs ? (+t.disc_number || 1) + '.' : ''}${+t.track_number || i + 1}</span>
-            <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span></button>
+            <span class="tnum">${pl ? i + 1 : (discs ? (+t.disc_number || 1) + '.' : '') + (+t.track_number || i + 1)}</span>
+            <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${pl && t.album && t.album.name ? ' · ' + esc(t.album.name) : ''}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span></button>
           <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Play next')}" title="${T_('Play next')}">${I.playnext}</button>
           <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Add to queue')}" title="${T_('Add to queue')}">${I.plus}</button></div>`).join('')}</div>`}`;
   }
   /* Tapping a song on the album page plays the album from that song on. */
   async _playAlbumFrom(i) {
-    const P = this._player, A = this._album || {}, tr = (A.tracks || []).slice(i);
+    const P = this._player, A = this._album || {}, tr = (A.tracks || []).slice(i, i + 300);
     if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
     const uris = tr.map((t) => t.uri).filter(Boolean);
     if (!uris.length) return;
@@ -2933,7 +2940,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'aback': this._view = this._artistFrom || 'artists'; this._renderAll(); break;
       case 'alback': this._view = this._albumFrom || 'albums'; this._renderAll(); break;
       case 'alplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
-        this._playItem(b.dataset.uri, 'album', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
+        this._playItem(b.dataset.uri, b.dataset.t || 'album', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
       case 'altrack': this._playAlbumFrom(+b.dataset.i); break;
       case 'recplay': {
         if (!P) break;
@@ -2942,9 +2949,17 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
+      case 'tileplay': {
+        /* the play button on a tile plays it right away, even where a tap on the tile opens its page */
+        const t = b.closest('[data-a="playitem"]'); if (!t) break;
+        if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        this._playItem(t.dataset.uri, t.dataset.t, t.dataset.n);
+        this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
+        break;
+      }
       case 'playitem': {
         if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
-        if (b.dataset.t === 'album' && this._albumTapOn()) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src, sb ? sb.textContent : ''); break; }
+        if ((b.dataset.t === 'album' && this._albumTapOn()) || (b.dataset.t === 'playlist' && this._config.playlist_tap !== 'play')) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src, sb ? sb.textContent : ''); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
@@ -3170,6 +3185,7 @@ img.broken{display:none}
 .tplay{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;background:rgba(10,12,22,.6);color:#fff;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 .tplay svg{width:20px;height:20px}
 .tile:hover .tplay{opacity:1}
+.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1}
 .tname{font-size:15px;font-weight:600;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tsub{font-size:12px;color:var(--mut);padding:0 2px;margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .morewrap{display:flex;justify-content:center;padding:10px 0 20px}
@@ -3502,6 +3518,7 @@ const MAEP_ED_LABELS = {
   language: 'Language',
   artist_tap: 'Tapping an artist',
   album_tap: 'Tapping an album',
+  playlist_tap: 'Tapping a playlist',
   return_to_now: 'Back to Now Playing after (seconds)',
   radio_stale: 'Radio: show the station after (seconds)',
   cover_swipe: 'Swipe the cover to skip',
@@ -3546,6 +3563,7 @@ const MAEP_ED_HELP = {
   station_badge: 'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.',
   artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   album_tap: 'Show its songs first, or start playing the album right away.',
+  playlist_tap: 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.',
   radio_stale: 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.',
   cover_swipe: 'On Now Playing, swipe the cover left for the next track and right for the previous one.',
   recent_count: 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.',
@@ -3609,6 +3627,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'radio_stale', selector: { number: { min: 0, max: 1800, step: 30, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'return_to_now', selector: { number: { min: 0, max: 1800, step: 10, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'playlist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the playlist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
@@ -3796,7 +3815,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Play playlist': 'Playlist abspielen', 'Tapping a playlist': 'Tippen auf eine Playlist', 'Play the playlist': 'Playlist abspielen', 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.': 'Erst die Titel zeigen oder die Playlist gleich abspielen. Der Play-Knopf auf einer Kachel spielt immer sofort.', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
