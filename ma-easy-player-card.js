@@ -3457,8 +3457,9 @@ img.broken{display:none}
 .titles{margin-top:0}
 .title{font-size:26px}.artist{font-size:16px}
 .npbtns{position:static;order:5;justify-content:center;flex-wrap:wrap;width:100%}
-.npbtns .qbtn{flex:1 1 auto;min-width:0;justify-content:center;white-space:nowrap;padding:0 clamp(8px,2.4cqw,18px) 0 clamp(6px,2cqw,14px);gap:clamp(4px,1.4cqw,8px);font-size:clamp(12.5px,3.6cqw,15px)}
-.npbtns .qbtn svg{flex:none;width:clamp(16px,4.6cqw,20px);height:clamp(16px,4.6cqw,20px)}
+.npbtns{gap:clamp(6px,2cqw,10px)}
+.npbtns .qbtn{flex:1 1 auto;min-width:0;justify-content:center;white-space:nowrap;padding:0 clamp(7px,2.4cqw,18px) 0 clamp(5px,2cqw,14px);gap:clamp(4px,1.2cqw,8px);font-size:clamp(12px,3.4cqw,15px)}
+.npbtns .qbtn svg{flex:none;width:clamp(15px,4.4cqw,20px);height:clamp(15px,4.4cqw,20px)}
 .npbtns .qbtn span{overflow:hidden;text-overflow:ellipsis}
 .fslbl{display:inline}.npbtns .fsbtn{flex-basis:100%;order:-1}
 .ctrls{justify-content:space-between;gap:4px;flex-wrap:nowrap}
