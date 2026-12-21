@@ -358,6 +358,7 @@ include:
 | `genre_shuffle_size` | number | `100` | Discover: songs queued when you shuffle a genre. |
 | `search_limit` | number | `12` | Search: results shown per kind (songs, artists, albums, …), up to 200. |
 | `language` | string | automatic | Language of the card's text: follows your Home Assistant profile, or set `en` or `de`. Anything not yet translated stays in English. |
+| `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
 | `discover_exclude` | list | `[]` | Discover: suggestion rows to hide, by name or id. |
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |

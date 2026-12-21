@@ -940,7 +940,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderRail() {
-    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${this._view === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
+    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, lbl, ic]) => [id, T_(lbl), ic]).map(([id, label, ic]) => `<button class="nav ${(this._view === 'artist' ? this._artistFrom : this._view) === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
     const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="${T_('Home')}">${I.home}<span>${T_('Home')}</span></button><div class="raildiv"></div>` : '';
     this._$('.rail').innerHTML = home + nav;
   }
@@ -952,7 +952,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderTop() {
-    const title = this._view === 'speakers' ? T_('Speakers') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
+    const title = this._view === 'speakers' ? T_('Speakers') : this._view === 'artist' ? T_('Artist') : T_((NAV.find((n) => n[0] === this._view) || [])[1] || '');
     this._$('.top').innerHTML = `
       <h2 class="vtitle">${esc(title)}</h2>
       <div class="topbtns">
@@ -1209,6 +1209,7 @@ class MAEasyPlayerCard extends HTMLElement {
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
+    else if (v === 'artist') el.innerHTML = this._htmlArtist();
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
     else { el.innerHTML = this._htmlLibrary(v); if (!this._lib[v]) this._loadLib(v); }
     if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); this._lyrIdx = -2; requestAnimationFrame(() => { this._alignEnds(); this._tickLyrics(true); }); }
@@ -1613,6 +1614,34 @@ class MAEasyPlayerCard extends HTMLElement {
       } catch (e) { D.items[r.uri] = []; }
       redraw();
     }));
+  }
+
+  /* Artist page: all albums of an artist (e.g. every episode of a kids' audio drama series), instead of
+     playing the artist straight away. artist_tap: play brings back the old behaviour. */
+  async _openArtist(uri, name, img) {
+    if (this._view !== 'artist') this._artistFrom = this._view;
+    if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
+    const A = this._artist = { uri, name, img, albums: null };
+    this._view = 'artist'; this._renderAll(); this._$('.view').scrollTop = 0;
+    const m = /^([^:]+):\/\/artist\/(.+)$/.exec(uri || '');
+    let list = [];
+    if (m) {
+      try { list = (await this._ma('music/artists/artist_albums', { item_id: m[2], provider_instance_id_or_domain: m[1], in_library_only: false })) || []; }
+      catch (e) { list = []; }
+    }
+    const seen = new Set();
+    A.albums = list.filter((x) => x && x.uri && !seen.has(x.uri) && seen.add(x.uri))
+      .sort((x, y) => String(x.name || '').localeCompare(String(y.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
+    if (this._view === 'artist' && this._artist === A) this._renderView();
+  }
+  _htmlArtist() {
+    const A = this._artist || {}, back = this._artistFrom === 'search' ? T_('Search') : T_((NAV.find((n) => n[0] === this._artistFrom) || [])[1] || 'Artists');
+    const albums = A.albums;
+    return `<div class="libhead"><button class="pill sm" data-a="aback">${I.back}<span>${esc(back)}</span></button>
+        <button class="pill green" data-a="aplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play {0}', A.name))}</span></button></div>
+      <div class="ahead">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
+      <span class="sec">${esc(albums && albums.length ? T_('{0} albums · tap to play', A.name) : T_('Albums'))}</span>
+      ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
   }
 
   async _openGenre(id) {
@@ -2692,8 +2721,12 @@ class MAEasyPlayerCard extends HTMLElement {
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
       case 'genre': this._openGenre(b.dataset.id); break;
       case 'gplay': this._playGenre(b.dataset.id, b.dataset.n); break;
+      case 'aplay': if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        this._playItem(b.dataset.uri, 'artist', b.dataset.n); this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
+      case 'aback': this._view = this._artistFrom || 'artists'; this._renderAll(); break;
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
+        if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
@@ -2819,6 +2852,7 @@ h3.sec{margin-top:10px}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ahead{display:flex;align-items:center;gap:18px;margin:6px 0 18px}.ahead img{width:84px;height:84px;border-radius:50%;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.5)}.ahead h3{margin:0;font-size:28px;font-weight:700}
 .art img.artfade{animation:maepartin .6s ease}
 @keyframes maepartin{from{opacity:.35}to{opacity:1}}
 img.broken{display:none}
@@ -3224,6 +3258,7 @@ const MAEP_ED_LABELS = {
   ma_url: 'Music Assistant web address',
   config_entry_id: 'Music Assistant config entry ID',
   language: 'Language',
+  artist_tap: 'Tapping an artist',
   discover_rows: 'Discover page rows',
   genre_limit: 'Genres shown on Discover',
   genre_min_tracks: 'Hide genres with fewer songs than',
@@ -3258,6 +3293,7 @@ const MAEP_ED_HELP = {
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
   search_limit: 'How many songs, artists, albums, … Search shows of each kind. The default is 12.',
+  artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   language: 'Leave empty to follow the language set in your Home Assistant profile.',
 };
 
@@ -3309,6 +3345,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'background_blur', selector: { number: { min: 0, max: 150, step: 5, mode: 'slider', unit_of_measurement: 'px' } } },
         { name: 'min_art_width', selector: { number: { min: 0, max: 1000, step: 50, mode: 'box', unit_of_measurement: 'px' } } },
         { name: 'show_playing_on', selector: { boolean: {} } },
+        { name: 'artist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show their albums'], ['play', 'Play the artist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
@@ -3624,6 +3661,8 @@ const MAEP_STRINGS = {
     'Leave empty: it’s found next to the card file, or downloaded from GitHub.': 'Leer lassen: Die Datei wird neben der Kartendatei gefunden oder von GitHub geladen.',
     'Leave empty to use this address on port 8095.': 'Leer lassen, um diese Adresse mit Port 8095 zu nutzen.',
     'Search results per type': 'Suchergebnisse pro Art', 'How many songs, artists, albums, … Search shows of each kind. The default is 12.': 'Wie viele Songs, Künstler, Alben, … die Suche jeweils zeigt. Standard ist 12.',
+    'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
+    'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
     'Leave empty to find it automatically.': 'Leer lassen, dann wird sie automatisch gefunden.',
     'Leave empty to follow the language set in your Home Assistant profile.': 'Leer lassen, um der Sprache aus deinem Home-Assistant-Profil zu folgen.',
   },
