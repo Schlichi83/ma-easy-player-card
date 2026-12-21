@@ -1218,9 +1218,17 @@ class MAEasyPlayerCard extends HTMLElement {
        window size; only a real resize asks again. */
     const key = w + 'x' + window.innerWidth + 'x' + window.innerHeight;
     if (!w || this._midKey === key) return;
+    const first = !this._midKey;
     this._midKey = key;
-    const on = w >= 701 && w <= 1100 && h >= 660 && h >= 0.75 * (w - 140);
-    if (on !== this.classList.contains('mid')) this.classList.toggle('mid', on);
+    const apply = () => {
+      const r2 = this.getBoundingClientRect(), w2 = Math.round(r2.width), h2 = Math.round(r2.height);
+      const on = w2 >= 701 && w2 <= 1100 && h2 >= 660 && h2 >= 0.75 * (w2 - 140);
+      if (on !== this.classList.contains('mid')) this.classList.toggle('mid', on);
+      this._midKey = Math.round(this.getBoundingClientRect().width) + 'x' + window.innerWidth + 'x' + window.innerHeight;
+    };
+    /* While the window is being resized, wait until it settles instead of switching on every step. */
+    clearTimeout(this._midT);
+    if (first) apply(); else this._midT = setTimeout(apply, 250);
   }
   /* On a short screen the open speaker list can push the song title up under the Lyrics / Up next buttons:
    * shorten the list (it scrolls) until the title clears them. */
