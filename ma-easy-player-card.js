@@ -251,9 +251,31 @@ const fzScore = (qw, phrase, words, joined) => {
 
 /* Podcasts with no picture in Music Assistant: Apple's podcast directory cover, matched by name. */
 const MAEP_POD = new Map();
-/* Covers fetched through Home Assistant (see _coverVia): item uri -> a promise of a small local copy, or '' when there is none. */
+/* Covers fetched through Home Assistant (see _coverVia): item uri and picture id -> a promise of a small local copy, or ''
+   when there is none. The copies are also kept in the browser (Cache Storage), so each device fetches a cover only once. */
 const MAEP_COVER = new Map();
 let maepCoverBusy = 0; const maepCoverWait = [];
+const COVER_STORE = 'maep-covers', COVER_DAYS = 7;
+const coverId = (url) => (/\/imageproxy\/([^/?]+)/.exec(url || '') || [])[1] || '';
+const coverKey = (uri) => location.origin + '/maep-cover/' + encodeURIComponent(uri);
+const coverSaved = async (uri, id) => {
+  try {
+    const r = window.caches && await (await caches.open(COVER_STORE)).match(coverKey(uri));
+    if (!r || r.headers.get('x-id') !== id) return null;
+    const b = await r.blob();
+    const url = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+    return { url, old: Date.now() - Number(r.headers.get('x-at')) > COVER_DAYS * 864e5 };
+  } catch (e) { return null; }
+};
+const coverSave = async (uri, id, url) => {
+  try {
+    if (!window.caches) return;
+    const st = await caches.open(COVER_STORE), b = await (await fetch(url)).blob();
+    await st.put(coverKey(uri), new Response(b, { headers: { 'content-type': b.type, 'x-id': id, 'x-at': String(Date.now()) } }));
+    const k = await st.keys();
+    if (k.length > 500) await Promise.all(k.slice(0, k.length - 500).map((x) => st.delete(x)));
+  } catch (e) { /* storage full or switched off: it's fetched again next time */ }
+};
 const podItunes = async (name) => {
   const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=' + encodeURIComponent(name));
   if (!r.ok) return null;
@@ -708,34 +730,43 @@ class MAEasyPlayerCard extends HTMLElement {
      through Home Assistant. It comes in full size, so a small copy is kept. True when a copy is on its way. */
   _coverVia(im) {
     const src = im.currentSrc || im.src || '', el = im.closest('[data-uri]'), uri = im.dataset.uri || (el && el.dataset.uri);
-    if (!uri || !this._mqEntry || im.dataset.via || !/\/imageproxy\//.test(src)) return false;
+    if (!uri || !this._mqEntry || im.dataset.via || !coverId(src)) return false;
     im.dataset.via = '1';
-    this._cover(uri).then((u) => { if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; } });
+    this._cover(uri, src).then((u) => { if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; } });
     return true;
   }
-  _cover(uri) {
-    if (MAEP_COVER.has(uri)) return MAEP_COVER.get(uri);
-    const load = async () => {
-      if (maepCoverBusy >= 3) await new Promise((go) => maepCoverWait.push(go)); else maepCoverBusy++;
-      try {
-        const r = await this._hass.callWS({ type: 'mass_queue/get_image', config_entry_id: this._mqEntry, media_uri: uri, force_download: true });
-        if (!r || !r.status || !r.image) return '';
-        const im = new Image(); im.src = r.image; await im.decode();
-        const k = Math.min(1, 480 / Math.max(im.naturalWidth, im.naturalHeight));
-        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
-        const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
-        return c.toDataURL('image/webp', 0.85);
-      } catch (e) { return ''; } /* an older Queue Actions, or no picture: the colored tile stays */
-      finally { const go = maepCoverWait.shift(); if (go) go(); else maepCoverBusy--; }
-    };
-    const p = load();
-    MAEP_COVER.set(uri, p);
-    p.then((u) => { if (u) p.url = u; else setTimeout(() => MAEP_COVER.delete(uri), 300000); }); /* no luck: try again in five minutes at the earliest */
+  _cover(uri, src) {
+    const id = coverId(src), key = uri + ' ' + id;
+    if (MAEP_COVER.has(key)) return MAEP_COVER.get(key);
+    const p = coverSaved(uri, id).then((c) => {
+      if (!c) return this._coverLoad(uri, id);
+      /* A picture can change under the same address: after a week the copy still shows, and a new one is fetched for next time. */
+      if (c.old) this._coverLoad(uri, id);
+      return c.url;
+    });
+    MAEP_COVER.set(key, p);
+    p.then((u) => { if (u) p.url = u; else setTimeout(() => MAEP_COVER.delete(key), 300000); }); /* no luck: try again in five minutes at the earliest */
     if (MAEP_COVER.size > 500) MAEP_COVER.delete(MAEP_COVER.keys().next().value);
     return p;
   }
+  /* Three at a time; the picture comes in full size, so it's made smaller first. */
+  async _coverLoad(uri, id) {
+    if (maepCoverBusy >= 3) await new Promise((go) => maepCoverWait.push(go)); else maepCoverBusy++;
+    try {
+      const r = await this._hass.callWS({ type: 'mass_queue/get_image', config_entry_id: this._mqEntry, media_uri: uri, force_download: true });
+      if (!r || !r.status || !r.image) return '';
+      const im = new Image(); im.src = r.image; await im.decode();
+      const k = Math.min(1, 480 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/webp', 0.85);
+      coverSave(uri, id, url);
+      return url;
+    } catch (e) { return ''; } /* an older Queue Actions, or no picture: the colored tile stays */
+    finally { const go = maepCoverWait.shift(); if (go) go(); else maepCoverBusy--; }
+  }
   /* The picture's address, or the local copy once there is one (no flicker when a page is drawn again). */
-  _src(url, uri) { const c = /\/imageproxy\//.test(url || '') && MAEP_COVER.get(uri); return (c && c.url) || url; }
+  _src(url, uri) { const id = coverId(url), c = id && MAEP_COVER.get(uri + ' ' + id); return (c && c.url) || url; }
 
   async _init() {
     try {
