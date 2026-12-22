@@ -3834,7 +3834,7 @@ const MAEP_STRINGS = {
     // speakers
     'Playing on': 'Läuft auf', '{0} speakers': '{0} Lautsprecher', 'Save as one-tap group': 'Als Gruppe speichern', 'Ungroup all': 'Alle trennen',
     'One-tap groups:': 'Gespeicherte Gruppen:',
-    'Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.': 'Tipp: Häufig dieselben Lautsprecher zusammen? Gruppiere sie mit „Hinzufügen“ und tippe auf „Als Gruppe speichern“. Die Gruppe erscheint dann hier als Knopf, und ein Tipp darauf verbindet sie wieder. Zum Löschen den Knopf lange drücken.',
+    'Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.': 'Tipp: Verbinde Lautsprecher über „Hinzufügen“ und tippe dann auf „Als Gruppe speichern“. Die Gruppe steht danach hier zur Auswahl. Zum Löschen lange darauf drücken.',
     'Select a speaker to control it · Add to group it with {0}': 'Lautsprecher auswählen, um ihn zu steuern · „Hinzufügen“ gruppiert ihn mit {0}',
     'the current speaker': 'dem aktuellen Lautsprecher', 'Playing': 'Spielt', 'Paused': 'Pausiert', 'Asleep · wakes when you play': 'Schläft · wacht beim Abspielen auf',
     'Idle': 'Bereit', 'Controlling': 'Wird gesteuert', 'In this group': 'In dieser Gruppe', 'Grouped with {0}': 'Gruppiert mit {0}', 'Main': 'Haupt',
