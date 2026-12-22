@@ -252,28 +252,38 @@ const fzScore = (qw, phrase, words, joined) => {
 /* Podcasts with no picture in Music Assistant: Apple's podcast directory cover, matched by name. */
 const MAEP_POD = new Map();
 /* Covers fetched through Home Assistant (see _coverVia): item uri and picture id -> a promise of a small local copy, or ''
-   when there is none. The copies are also kept in the browser (Cache Storage), so each device fetches a cover only once. */
+   when there is none. The copies are also kept in the browser (IndexedDB), so each device fetches a cover only once. */
 const MAEP_COVER = new Map();
 let maepCoverBusy = 0; const maepCoverWait = [];
-const COVER_STORE = 'maep-covers', COVER_DAYS = 7;
+const COVER_DAYS = 7, COVER_MAX = 500;
 const coverId = (url) => (/\/imageproxy\/([^/?]+)/.exec(url || '') || [])[1] || '';
-const coverKey = (uri) => location.origin + '/maep-cover/' + encodeURIComponent(uri);
+/* Addresses whose pictures this browser can't load itself: http pictures on an https page, and servers that failed lately. */
+const coverHost = (url) => { try { return new URL(url).origin; } catch (e) { return ''; } };
+const maepCoverOk = new Set();
+const coverBlocked = (url) => (location.protocol === 'https:' && /^http:/i.test(url)) || Date.now() - (lsGet('maep.viaha', {})[coverHost(url)] || 0) < COVER_DAYS * 864e5;
+const coverMark = (url, bad) => {
+  const h = coverHost(url), m = lsGet('maep.viaha', {});
+  if (!bad) { maepCoverOk.add(h); if (m[h]) { delete m[h]; lsSet('maep.viaha', m); } }
+  else if (h && !maepCoverOk.has(h)) { m[h] = Date.now(); lsSet('maep.viaha', m); }
+};
+let maepCoverDb;
+const coverDb = () => maepCoverDb || (maepCoverDb = new Promise((res, rej) => {
+  const q = indexedDB.open('maep-covers', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('covers', { keyPath: 'uri' }).createIndex('at', 'at');
+  q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+}));
+const coverReq = (q) => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 const coverSaved = async (uri, id) => {
   try {
-    const r = window.caches && await (await caches.open(COVER_STORE)).match(coverKey(uri));
-    if (!r || r.headers.get('x-id') !== id) return null;
-    const b = await r.blob();
-    const url = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
-    return { url, old: Date.now() - Number(r.headers.get('x-at')) > COVER_DAYS * 864e5 };
+    const c = await coverReq((await coverDb()).transaction('covers').objectStore('covers').get(uri));
+    return c && c.id === id ? { url: c.url, old: Date.now() - c.at > COVER_DAYS * 864e5 } : null;
   } catch (e) { return null; }
 };
 const coverSave = async (uri, id, url) => {
   try {
-    if (!window.caches) return;
-    const st = await caches.open(COVER_STORE), b = await (await fetch(url)).blob();
-    await st.put(coverKey(uri), new Response(b, { headers: { 'content-type': b.type, 'x-id': id, 'x-at': String(Date.now()) } }));
-    const k = await st.keys();
-    if (k.length > 500) await Promise.all(k.slice(0, k.length - 500).map((x) => st.delete(x)));
+    const st = (await coverDb()).transaction('covers', 'readwrite').objectStore('covers');
+    st.put({ uri, id, url, at: Date.now() });
+    if ((await coverReq(st.count())) > COVER_MAX) { const k = await coverReq(st.index('at').getKey(IDBKeyRange.lowerBound(0))); if (k) st.delete(k); }
   } catch (e) { /* storage full or switched off: it's fetched again next time */ }
 };
 const podItunes = async (name) => {
@@ -564,7 +574,7 @@ class MAEasyPlayerCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (maepSetLang(hass, this._config) && this._built) { this._sig = null; this._topSig = null; this._renderAll(); }
-    if (!this._built) { this._build(); this._init(); }
+    if (!this._built) { this._build(); this._ready = this._init(); }
     this._onHass();
     if (this._preview && !this._pvHost) this._pvFit();
   }
@@ -709,6 +719,7 @@ class MAEasyPlayerCard extends HTMLElement {
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => this._alignEnds()); this._ro.observe(this); }
+    root.addEventListener('load', (e) => { const u = e.target && e.target.currentSrc; if (u && coverId(u)) coverMark(u, false); }, true);
     root.addEventListener('error', (e) => {
       const im = e.target; if (!im || im.tagName !== 'IMG') return;
       im.classList.add('broken');
@@ -729,10 +740,19 @@ class MAEasyPlayerCard extends HTMLElement {
      files) is blocked on a dashboard opened over https. Music Assistant Queue Actions can hand over the same picture
      through Home Assistant. It comes in full size, so a small copy is kept. True when a copy is on its way. */
   _coverVia(im) {
-    const src = im.currentSrc || im.src || '', el = im.closest('[data-uri]'), uri = im.dataset.uri || (el && el.dataset.uri);
-    if (!uri || !this._mqEntry || im.dataset.via || !coverId(src)) return false;
+    const src = im.dataset.cover || im.currentSrc || im.src || '', el = im.closest('[data-uri]'), uri = im.dataset.uri || (el && el.dataset.uri);
+    if (!uri || im.dataset.via || !coverId(src)) return false;
     im.dataset.via = '1';
-    this._cover(uri, src).then((u) => { if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; } });
+    const go = () => this._cover(uri, src).then((u) => {
+      if (!u && im.dataset.cover && !(location.protocol === 'https:' && /^http:/i.test(src))) u = src; /* worth a try after all */
+      if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; }
+    });
+    if (!im.dataset.cover) { coverMark(src, true); go(); return true; }
+    /* Never asked for from the server itself: fetched when its place comes near the visible part. */
+    if (!this._coverIo) {
+      this._coverIo = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { this._coverIo.unobserve(e.target); if (e.target._cover) e.target._cover(); } }), { rootMargin: '500px' });
+    }
+    im.parentNode._cover = go; this._coverIo.observe(im.parentNode);
     return true;
   }
   _cover(uri, src) {
@@ -751,6 +771,8 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   /* Three at a time; the picture comes in full size, so it's made smaller first. */
   async _coverLoad(uri, id) {
+    if (!this._mqEntry) await this._ready; /* a page can be drawn before the integrations are known */
+    if (!this._mqEntry) return '';
     if (maepCoverBusy >= 3) await new Promise((go) => maepCoverWait.push(go)); else maepCoverBusy++;
     try {
       const r = await this._hass.callWS({ type: 'mass_queue/get_image', config_entry_id: this._mqEntry, media_uri: uri, force_download: true });
@@ -765,8 +787,14 @@ class MAEasyPlayerCard extends HTMLElement {
     } catch (e) { return ''; } /* an older Queue Actions, or no picture: the colored tile stays */
     finally { const go = maepCoverWait.shift(); if (go) go(); else maepCoverBusy--; }
   }
-  /* The picture's address, or the local copy once there is one (no flicker when a page is drawn again). */
-  _src(url, uri) { const id = coverId(url), c = id && MAEP_COVER.get(uri + ' ' + id); return (c && c.url) || url; }
+  /* The picture's src: the local copy once there is one, or nothing yet when the browser can't load the address
+     itself (the error handler above then fetches it), so the page never waits for a blocked server. */
+  _src(url, uri) {
+    const id = coverId(url), c = id && MAEP_COVER.get(uri + ' ' + id);
+    if (c && c.url) return `src="${esc(c.url)}"`;
+    return id && uri && this._mqEntry !== null && coverBlocked(url) ? `src="data:," data-cover="${esc(url)}"` : `src="${esc(url)}"`;
+  }
+  _imgUrl(el) { const im = el.querySelector('img'); return im && (im.src === 'data:,' ? im.dataset.cover : im.src); }
 
   async _init() {
     try {
@@ -1892,7 +1920,7 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlRecent(list) {
     const lbl = { album: 'Album', playlist: 'Playlist', artist: 'Artist', radio: 'Radio', podcast: 'Podcast', podcast_episode: 'Episode', audiobook: 'Audiobook' };
     return `<div class="recent"><span class="kicker">${T_('Recently heard')}</span><div class="recgrid">${list.map((x) => `<button class="rec" data-a="recplay" data-uri="${esc(x.uri)}" data-t="${esc(x.t)}" data-n="${esc(x.name)}">
-      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" src="${esc(this._src(x.img, x.uri))}" alt="">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
+      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" ${this._src(x.img, x.uri)} alt="">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
       <span class="rectxt"><b>${esc(x.name)}</b><small>${T_(lbl[x.t] || 'Album')}</small></span></button>`).join('')}</div></div>`;
   }
 
@@ -2023,7 +2051,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const round = it.media_type === 'artist';
     const sub = it.media_type === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
     return `<button class="tile" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(this._src(it.image, it.uri))}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" ${this._src(it.image, it.uri)} alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
 
@@ -2060,7 +2088,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const sub = (it.artists && it.artists[0] && it.artists[0].name) || '';
     const img = this._imgOf(it);
     return `<button class="tile dt" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(this._src(img, it.uri))}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" ${this._src(img, it.uri)} alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub && it.media_type !== 'artist' ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlDiscover() {
@@ -2139,7 +2167,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const albums = A.albums;
     return `<div class="libhead"><button class="pill sm" data-a="aback">${I.back}<span>${esc(back)}</span></button>
         <button class="pill green" data-a="aplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play {0}', A.name))}</span></button></div>
-      <div class="ahead">${A.img ? `<img src="${esc(this._src(A.img, A.uri))}" data-uri="${esc(A.uri)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
+      <div class="ahead">${A.img ? `<img ${this._src(A.img, A.uri)} data-uri="${esc(A.uri)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
       <span class="sec">${esc(albums && albums.length ? (this._albumTapOn() ? T_('Albums by {0}', A.name) : T_('{0} albums · tap to play', A.name)) : T_('Albums'))}</span>
       ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
   }
@@ -2186,7 +2214,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const total = tr ? tr.reduce((n, t) => n + (+t.duration || 0), 0) : 0;
     return `<div class="libhead"><button class="pill sm" data-a="alback">${I.back}<span>${esc(this._backLabel(this._albumFrom))}</span></button>
         <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-t="${pl ? 'playlist' : 'album'}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_(pl ? 'Play playlist' : 'Play album'))}</span></button></div>
-      <div class="ahead alb">${A.img ? `<img src="${esc(this._src(A.img, A.uri))}" data-uri="${esc(A.uri)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
+      <div class="ahead alb">${A.img ? `<img ${this._src(A.img, A.uri)} data-uri="${esc(A.uri)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
       ${!tr ? '<div class="loading">' + T_('Loading…') + '</div>' : !tr.length ? '<p class="muted">' + T_('No songs found.') + '</p>'
         : `<div class="tracks alist">${tr.map((t, i) => `<div class="trow">
           <button class="tmain" data-a="altrack" data-i="${i}" data-n="${esc(t.name)}">
@@ -2942,7 +2970,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<div class="askcard"><span class="askq">${esc(T_('Add “{0}” to which playlist?', title))}</span>
-        <div class="plpick"><button type="button" class="plrow" data-x="new"><span class="qart plnew">${I.plus}</span><b>${T_('New playlist')}</b></button>${list.map((p) => { const img = this._imgOf(p); return `<button type="button" class="plrow" data-x="${esc(p.item_id)}"><span class="qart" style="background:${gradFor(p.name)}">${img ? `<img loading="lazy" src="${esc(this._src(img, p.uri))}" data-uri="${esc(p.uri || '')}" alt="">` : ''}</span><b>${esc(p.name)}</b></button>`; }).join('')}</div>
+        <div class="plpick"><button type="button" class="plrow" data-x="new"><span class="qart plnew">${I.plus}</span><b>${T_('New playlist')}</b></button>${list.map((p) => { const img = this._imgOf(p); return `<button type="button" class="plrow" data-x="${esc(p.item_id)}"><span class="qart" style="background:${gradFor(p.name)}">${img ? `<img loading="lazy" ${this._src(img, p.uri)} data-uri="${esc(p.uri || '')}" alt="">` : ''}</span><b>${esc(p.name)}</b></button>`; }).join('')}</div>
         <div class="row askbtns"><button type="button" class="pill sm" data-x="">${T_('Cancel')}</button></div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
@@ -2972,8 +3000,8 @@ class MAEasyPlayerCard extends HTMLElement {
     if (canFav) opts.push(['fav', fav ? T_('Remove from favorites') : T_('Add to favorites')]);
     const v = await this._askChoice(name, opts);
     if (!v) return;
-    if (v === 'open') { this._openArtist(uri, name, t.querySelector('img') && t.querySelector('img').src); return; }
-    if (v === 'songs') { const sb = t.querySelector('.tsub'); this._openAlbum(uri, name, t.querySelector('img') && t.querySelector('img').src, sb ? sb.textContent : ''); return; }
+    if (v === 'open') { this._openArtist(uri, name, this._imgUrl(t)); return; }
+    if (v === 'songs') { const sb = t.querySelector('.tsub'); this._openAlbum(uri, name, this._imgUrl(t), sb ? sb.textContent : ''); return; }
     if (v === 'fav') { this._favSet(uri, type, !fav); return; }
     const P = this._player;
     if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); return; }
@@ -3512,8 +3540,8 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'playitem': {
-        if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src); break; }
-        if ((b.dataset.t === 'album' && this._albumTapOn()) || (b.dataset.t === 'playlist' && this._config.playlist_tap !== 'play')) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, b.querySelector('img') && b.querySelector('img').src, sb ? sb.textContent : ''); break; }
+        if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, this._imgUrl(b)); break; }
+        if ((b.dataset.t === 'album' && this._albumTapOn()) || (b.dataset.t === 'playlist' && this._config.playlist_tap !== 'play')) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, this._imgUrl(b), sb ? sb.textContent : ''); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
         if (this._search.q.trim() && this._view === 'search') this._remember(this._search.q);
         this._playItem(b.dataset.uri, b.dataset.t, b.dataset.n);
