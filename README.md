@@ -383,6 +383,7 @@ include:
 | `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
 | `playlist_tap` | string | songs | Tapping a playlist opens its song list (tap a song to play from there); `play` starts it right away instead. The play button on album, playlist and artist tiles always plays right away. |
+| `playlist_tiles` | string | wide | Shape of the playlist tiles. `square` shows the whole cover, like albums; wide cuts off its top and bottom. |
 | `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
 | `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
 | `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
@@ -451,7 +452,7 @@ Other things to know:
 
 ## Known limitations
 
-- **Library, search and Discover artwork over HTTPS.** Artwork comes straight from your Music Assistant server (usually `http://…:8095`, or whatever you set in `ma_url`). If you open your dashboard over HTTPS (for example through Nabu Casa), the browser may block those images and you'll see coloured tiles instead. Now Playing artwork always works because it goes through Home Assistant.
+- **Library, search and Discover artwork over HTTPS.** Artwork comes straight from your Music Assistant server (usually `http://…:8095`, or whatever you set in `ma_url`). If you open your dashboard over HTTPS (for example through Nabu Casa), the browser blocks those images. With Music Assistant Queue Actions (`mass_queue`) installed, the card then gets them through Home Assistant; without it you'll see coloured tiles instead. Now Playing artwork always works because it goes through Home Assistant.
 - **Mute on speakers that don't report it:** some players (for example Music Assistant sync groups) never tell Home Assistant whether they're muted. The card remembers what it set, but each screen remembers separately, so a speaker muted from one screen won't show as muted on another.
 - **One-tap groups saved from the card live in that browser only.** Put groups you want everywhere in `presets`.
 - **Sync groups:** speakers that belong to a Music Assistant sync group are hidden individually and shown as the group. The card reads a group's speakers through Music Assistant Queue Actions (`mass_queue`). Without it, the card remembers a group's speakers in each browser, so after you change a group's speakers in Music Assistant, close and reopen the app (or clear that site's data) if the group shows an extra speaker.

@@ -251,6 +251,9 @@ const fzScore = (qw, phrase, words, joined) => {
 
 /* Podcasts with no picture in Music Assistant: Apple's podcast directory cover, matched by name. */
 const MAEP_POD = new Map();
+/* Covers fetched through Home Assistant (see _coverVia): item uri -> a promise of a small local copy, or '' when there is none. */
+const MAEP_COVER = new Map();
+let maepCoverBusy = 0; const maepCoverWait = [];
 const podItunes = async (name) => {
   const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=' + encodeURIComponent(name));
   if (!r.ok) return null;
@@ -687,6 +690,7 @@ class MAEasyPlayerCard extends HTMLElement {
     root.addEventListener('error', (e) => {
       const im = e.target; if (!im || im.tagName !== 'IMG') return;
       im.classList.add('broken');
+      if (!(im.dataset && im.dataset.pod) && this._coverVia(im)) return;
       /* A podcast picture that won't load (YouTube's show thumbnails often don't): use Apple's cover for the show. */
       const n = im.dataset && im.dataset.pod;
       if (n && !im.dataset.tried) {
@@ -698,6 +702,40 @@ class MAEasyPlayerCard extends HTMLElement {
       }
     }, true);
   }
+
+  /* Music Assistant's own picture address (http://<server>:8095/imageproxy/…, used for playlist collages and local
+     files) is blocked on a dashboard opened over https. Music Assistant Queue Actions can hand over the same picture
+     through Home Assistant. It comes in full size, so a small copy is kept. True when a copy is on its way. */
+  _coverVia(im) {
+    const src = im.currentSrc || im.src || '', el = im.closest('[data-uri]'), uri = im.dataset.uri || (el && el.dataset.uri);
+    if (!uri || !this._mqEntry || im.dataset.via || !/\/imageproxy\//.test(src)) return false;
+    im.dataset.via = '1';
+    this._cover(uri).then((u) => { if (u && im.isConnected) { im.classList.remove('broken'); im.src = u; } });
+    return true;
+  }
+  _cover(uri) {
+    if (MAEP_COVER.has(uri)) return MAEP_COVER.get(uri);
+    const load = async () => {
+      if (maepCoverBusy >= 3) await new Promise((go) => maepCoverWait.push(go)); else maepCoverBusy++;
+      try {
+        const r = await this._hass.callWS({ type: 'mass_queue/get_image', config_entry_id: this._mqEntry, media_uri: uri, force_download: true });
+        if (!r || !r.status || !r.image) return '';
+        const im = new Image(); im.src = r.image; await im.decode();
+        const k = Math.min(1, 480 / Math.max(im.naturalWidth, im.naturalHeight));
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+        return c.toDataURL('image/webp', 0.85);
+      } catch (e) { return ''; } /* an older Queue Actions, or no picture: the colored tile stays */
+      finally { const go = maepCoverWait.shift(); if (go) go(); else maepCoverBusy--; }
+    };
+    const p = load();
+    MAEP_COVER.set(uri, p);
+    p.then((u) => { if (u) p.url = u; else setTimeout(() => MAEP_COVER.delete(uri), 300000); }); /* no luck: try again in five minutes at the earliest */
+    if (MAEP_COVER.size > 500) MAEP_COVER.delete(MAEP_COVER.keys().next().value);
+    return p;
+  }
+  /* The picture's address, or the local copy once there is one (no flicker when a page is drawn again). */
+  _src(url, uri) { const c = /\/imageproxy\//.test(url || '') && MAEP_COVER.get(uri); return (c && c.url) || url; }
 
   async _init() {
     try {
@@ -1823,7 +1861,7 @@ class MAEasyPlayerCard extends HTMLElement {
   _htmlRecent(list) {
     const lbl = { album: 'Album', playlist: 'Playlist', artist: 'Artist', radio: 'Radio', podcast: 'Podcast', podcast_episode: 'Episode', audiobook: 'Audiobook' };
     return `<div class="recent"><span class="kicker">${T_('Recently heard')}</span><div class="recgrid">${list.map((x) => `<button class="rec" data-a="recplay" data-uri="${esc(x.uri)}" data-t="${esc(x.t)}" data-n="${esc(x.name)}">
-      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" src="${esc(x.img)}" alt="" onerror="this.remove()">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
+      <span class="recimg${x.t === 'artist' ? ' round' : ''}" style="background:${gradFor(x.name)}">${x.img ? `<img loading="lazy" src="${esc(this._src(x.img, x.uri))}" alt="">` : x.t === 'radio' ? I.radio : x.t === 'podcast' || x.t === 'podcast_episode' ? I.podcast : x.t === 'audiobook' ? I.book : I.note}</span>
       <span class="rectxt"><b>${esc(x.name)}</b><small>${T_(lbl[x.t] || 'Album')}</small></span></button>`).join('')}</div></div>`;
   }
 
@@ -1863,7 +1901,7 @@ class MAEasyPlayerCard extends HTMLElement {
       <button class="pill sm ${sort === 'play_count_desc' ? 'sel' : ''}" data-a="sort" data-s="play_count_desc">${T_('Most played')}</button></div></div>`;
     if (!items) return head + '<div class="loading">' + T_('Loading…') + '</div>';
     if (!items.length) return head + `<p class="muted">${fav ? T_('No favorites here yet. Tap the heart on Now Playing to add one.') : T_('Nothing here yet.')}</p>`;
-    const cls = v === 'playlists' ? 'grid pl' : 'grid';
+    const cls = v === 'playlists' ? this._plGrid() : 'grid';
     const grid = `<div class="${cls}">${items.map((it, i) => this._tile(it, v, i)).join('')}</div>`;
     return head + (this._azOn(v) ? `<div class="azwrap">${grid}${this._htmlAz(v)}</div>` : grid) +
       (this._libMore[v] ? '<div class="morewrap"><button class="pill" data-a="more">' + T_('Load more') + '</button></div>' : '');
@@ -1948,11 +1986,13 @@ class MAEasyPlayerCard extends HTMLElement {
     this._azMark();
   }
 
+  /* playlist_tiles: wide (default) or square, like albums, which shows the whole cover. */
+  _plGrid() { return this._config.playlist_tiles === 'square' ? 'grid' : 'grid pl'; }
   _tile(it, v, i) {
     const round = it.media_type === 'artist';
     const sub = it.media_type === 'album' && it.artists && it.artists[0] ? it.artists[0].name : '';
     return `<button class="tile" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(it.image)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${it.image && it.image !== 'null' ? `<img loading="lazy" src="${esc(this._src(it.image, it.uri))}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
 
@@ -1989,7 +2029,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const sub = (it.artists && it.artists[0] && it.artists[0].name) || '';
     const img = this._imgOf(it);
     return `<button class="tile dt" data-a="playitem" data-uri="${esc(it.uri)}" data-t="${esc(it.media_type)}" data-n="${esc(it.name)}">
-      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
+      <span class="img ${round ? 'round' : ''}" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(this._src(img, it.uri))}" alt="">` : it.media_type === 'radio' ? `<span class="ticon">${I.radio}</span>` : ''}<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span></span>
       <span class="tname">${esc(it.name)}</span>${sub && it.media_type !== 'artist' ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlDiscover() {
@@ -2068,7 +2108,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const albums = A.albums;
     return `<div class="libhead"><button class="pill sm" data-a="aback">${I.back}<span>${esc(back)}</span></button>
         <button class="pill green" data-a="aplay" data-uri="${esc(A.uri)}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_('Play {0}', A.name))}</span></button></div>
-      <div class="ahead">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
+      <div class="ahead">${A.img ? `<img src="${esc(this._src(A.img, A.uri))}" data-uri="${esc(A.uri)}" alt="">` : ''}<h3>${esc(A.name || '')}</h3></div>
       <span class="sec">${esc(albums && albums.length ? (this._albumTapOn() ? T_('Albums by {0}', A.name) : T_('{0} albums · tap to play', A.name)) : T_('Albums'))}</span>
       ${!albums ? '<div class="loading">' + T_('Loading…') + '</div>' : albums.length ? `<div class="grid">${albums.map((it) => this._dtile(it)).join('')}</div>` : '<p class="muted">' + T_('No albums found.') + '</p>'}`;
   }
@@ -2115,7 +2155,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const total = tr ? tr.reduce((n, t) => n + (+t.duration || 0), 0) : 0;
     return `<div class="libhead"><button class="pill sm" data-a="alback">${I.back}<span>${esc(this._backLabel(this._albumFrom))}</span></button>
         <button class="pill green" data-a="alplay" data-uri="${esc(A.uri)}" data-t="${pl ? 'playlist' : 'album'}" data-n="${esc(A.name)}">${I.play}<span>${esc(T_(pl ? 'Play playlist' : 'Play album'))}</span></button></div>
-      <div class="ahead alb">${A.img ? `<img src="${esc(A.img)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
+      <div class="ahead alb">${A.img ? `<img src="${esc(this._src(A.img, A.uri))}" data-uri="${esc(A.uri)}" alt="">` : ''}<div><h3>${esc(A.name || '')}</h3>${A.sub ? `<div class="muted">${esc(A.sub)}</div>` : ''}${tr && tr.length ? `<div class="muted sm">${esc(T_('{0} songs · {1}', tr.length, fmt(total)))}</div>` : ''}</div></div>
       ${!tr ? '<div class="loading">' + T_('Loading…') + '</div>' : !tr.length ? '<p class="muted">' + T_('No songs found.') + '</p>'
         : `<div class="tracks alist">${tr.map((t, i) => `<div class="trow">
           <button class="tmain" data-a="altrack" data-i="${i}" data-n="${esc(t.name)}">
@@ -2193,7 +2233,7 @@ class MAEasyPlayerCard extends HTMLElement {
             <span class="qtxt"><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((x) => x.name).join(', '))}${t.album ? ' · ' + esc(t.album.name) : ''}</small></span></button>
           <button class="circ ghost" data-a="enqueue" data-q="next" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Play next')}" title="${T_('Play next')}">${I.playnext}</button>
           <button class="circ ghost" data-a="enqueue" data-uri="${esc(t.uri)}" data-n="${esc(t.name)}" aria-label="${T_('Add to queue')}" title="${T_('Add to queue')}">${I.plus}</button></div>`).join('')}</div>`;
-      return `<h3 class="sec">${title}</h3><div class="grid ${kind === 'playlist' ? 'pl' : ''}">${arr.map((it) => this._tile(it, kind)).join('')}</div>`;
+      return `<h3 class="sec">${title}</h3><div class="${kind === 'playlist' ? this._plGrid() : 'grid'}">${arr.map((it) => this._tile(it, kind)).join('')}</div>`;
     };
     const out = sec(T_('In your library · did you mean'), r.near, 'mixed') + sec(T_('Songs'), r.tracks, 'track') + sec(T_('Artists'), r.artists, 'artist') + sec(T_('Albums'), r.albums, 'album') + sec(T_('Playlists'), r.playlists, 'playlist') + sec(T_('Radio'), r.radio, 'radio') + sec(T_('Podcasts'), r.podcasts, 'podcast');
     return out || `<p class="muted">${esc(T_('Nothing matches “{0}”.', this._search.q.trim()))}</p>`;
@@ -2871,7 +2911,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<div class="askcard"><span class="askq">${esc(T_('Add “{0}” to which playlist?', title))}</span>
-        <div class="plpick"><button type="button" class="plrow" data-x="new"><span class="qart plnew">${I.plus}</span><b>${T_('New playlist')}</b></button>${list.map((p) => { const img = this._imgOf(p), ok = img && !(location.protocol === 'https:' && /^http:/i.test(img)); return `<button type="button" class="plrow" data-x="${esc(p.item_id)}"><span class="qart" style="background:${gradFor(p.name)}">${ok ? `<img loading="lazy" src="${esc(img)}" alt="" onerror="this.remove()">` : ''}</span><b>${esc(p.name)}</b></button>`; }).join('')}</div>
+        <div class="plpick"><button type="button" class="plrow" data-x="new"><span class="qart plnew">${I.plus}</span><b>${T_('New playlist')}</b></button>${list.map((p) => { const img = this._imgOf(p); return `<button type="button" class="plrow" data-x="${esc(p.item_id)}"><span class="qart" style="background:${gradFor(p.name)}">${img ? `<img loading="lazy" src="${esc(this._src(img, p.uri))}" data-uri="${esc(p.uri || '')}" alt="">` : ''}</span><b>${esc(p.name)}</b></button>`; }).join('')}</div>
         <div class="row askbtns"><button type="button" class="pill sm" data-x="">${T_('Cancel')}</button></div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
@@ -4034,6 +4074,7 @@ const MAEP_ED_LABELS = {
   artist_tap: 'Tapping an artist',
   album_tap: 'Tapping an album',
   playlist_tap: 'Tapping a playlist',
+  playlist_tiles: 'Playlist tiles',
   return_to_now: 'Back to Now Playing after (seconds)',
   radio_stale: 'Radio: show the station after (seconds)',
   cover_swipe: 'Swipe the cover to skip',
@@ -4080,6 +4121,7 @@ const MAEP_ED_HELP = {
   artist_tap: 'Show their albums (good for audio drama series), or start playing the artist right away.',
   album_tap: 'Show its songs first, or start playing the album right away.',
   playlist_tap: 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.',
+  playlist_tiles: 'Square shows the whole cover, like albums. Wide cuts off its top and bottom.',
   radio_stale: 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.',
   cover_swipe: 'On Now Playing, swipe the cover left for the next track and right for the previous one.',
   recent_count: 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.',
@@ -4144,6 +4186,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'return_to_now', selector: { number: { min: 0, max: 1800, step: 10, mode: 'box', unit_of_measurement: 's' } } },
         { name: 'album_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the album']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'playlist_tap', selector: { select: { mode: 'dropdown', options: [['', 'Show its songs'], ['play', 'Play the playlist']].map(([value, l]) => ({ value, label: T_(l) })) } } },
+        { name: 'playlist_tiles', selector: { select: { mode: 'dropdown', options: [['', 'Wide'], ['square', 'Square']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
@@ -4335,7 +4378,7 @@ const MAEP_STRINGS = {
     'Couldn’t load playlists': 'Playlists konnten nicht geladen werden', 'Couldn’t load artists': 'Künstler konnten nicht geladen werden',
     'Couldn’t load albums': 'Alben konnten nicht geladen werden', 'Couldn’t load radio stations': 'Radiosender konnten nicht geladen werden',
     // discover
-    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Play playlist': 'Playlist abspielen', 'tap to open, ▶ plays right away': 'antippen zum Öffnen, ▶ spielt sofort', 'Tapping a playlist': 'Tippen auf eine Playlist', 'Play the playlist': 'Playlist abspielen', 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.': 'Erst die Titel zeigen oder die Playlist gleich abspielen. Der Play-Knopf auf einer Kachel spielt immer sofort.', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
+    'Shuffle {0}': '{0} zufällig abspielen', 'Albums by {0}': 'Alben von {0}', '{0} albums': '{0}-Alben', 'Play album': 'Album abspielen', '{0} songs · {1}': '{0} Titel · {1}', 'No songs found.': 'Keine Titel gefunden.', 'Tapping an album': 'Tippen auf ein Album', 'Show its songs': 'Titel zeigen', 'Play the album': 'Album abspielen', 'Show its songs first, or start playing the album right away.': 'Erst die Titel zeigen oder das Album gleich abspielen.', 'Recently heard': 'Zuletzt gehört', 'Play playlist': 'Playlist abspielen', 'tap to open, ▶ plays right away': 'antippen zum Öffnen, ▶ spielt sofort', 'Tapping a playlist': 'Tippen auf eine Playlist', 'Playlist tiles': 'Playlist-Kacheln', 'Wide': 'Breit', 'Square': 'Quadratisch', 'Square shows the whole cover, like albums. Wide cuts off its top and bottom.': 'Quadratisch zeigt das ganze Cover, wie bei Alben. Breit schneidet oben und unten etwas ab.', 'Play the playlist': 'Playlist abspielen', 'Show its songs first, or start playing the playlist right away. The play button on a tile always plays right away.': 'Erst die Titel zeigen oder die Playlist gleich abspielen. Der Play-Knopf auf einer Kachel spielt immer sofort.', 'Recently heard (entries)': 'Zuletzt gehört (Anzahl)', 'Episode': 'Folge', 'Audiobook': 'Hörbuch', 'While nothing plays, Now Playing shows what was played last (this speaker first). Number of entries, 0 = off.': 'Wenn nichts läuft, zeigt „Läuft gerade“, was zuletzt gehört wurde (dieser Lautsprecher zuerst). Anzahl der Einträge, 0 = aus.', 'Swipe the cover to skip': 'Cover wischen zum Springen', 'On Now Playing, swipe the cover left for the next track and right for the previous one.': 'Bei „Läuft gerade“ das Cover nach links wischen für den nächsten Titel, nach rechts für den vorherigen.', 'Radio: show the station after (seconds)': 'Radio: Sender zeigen nach (Sekunden)', 'Some stations keep the last song title through ads and news. After this long with the same song, the station shows again. 0 = off, default 420.': 'Manche Sender behalten den letzten Songtitel während Werbung und Nachrichten. Nach dieser Zeit mit demselben Song wird wieder der Sender gezeigt. 0 = aus, Standard 420.', 'Back to Now Playing after (seconds)': 'Zurück zu „Läuft gerade“ nach (Sekunden)', 'With no touch for this long, any other page goes back to Now Playing. 0 = off. Handy on wall tablets.': 'Ohne Berührung springt jede andere Seite nach dieser Zeit zurück zu „Läuft gerade“. 0 = aus. Praktisch für Wand-Tablets.', '{0} albums · tap to play': '{0}-Alben · antippen zum Abspielen', 'No albums found.': 'Keine Alben gefunden.',
     'Loading genres…': 'Lade Genres …', 'Browse by genre · tap to see albums, or the shuffle icon to play': 'Nach Genre stöbern · antippen für Alben, Zufallssymbol zum Abspielen',
     'Loading suggestions…': 'Lade Vorschläge …', 'Discover needs the Music Assistant Queue Actions integration': 'Entdecken braucht die Integration Music Assistant Queue Actions',
     'Couldn’t load suggestions': 'Vorschläge konnten nicht geladen werden', 'Genre': 'Genre', 'Choose a speaker first': 'Wähle zuerst einen Lautsprecher',
