@@ -192,6 +192,7 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
 - **Up next** slide-out tray: tap a song to jump to it, drag it by its grip to move it, swipe it left (or tap ✕) to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Collect songs for later:** with nothing playing, **Add to queue** and **Play next** put songs into Up next without starting them; press **Play** when you're ready. If songs are left from last time, it asks whether to keep them. Needs `mass_queue`
 - **Sleep timer:** the moon button stops the music after 15–90 minutes, using Music Assistant's own timer
 - **LIVE** in place of the progress bar on radio stations
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)

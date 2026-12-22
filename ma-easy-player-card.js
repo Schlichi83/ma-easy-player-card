@@ -1251,6 +1251,12 @@ class MAEasyPlayerCard extends HTMLElement {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   _qRemove(id) {
+    const col = this._collecting(), P = this._player;
+    if (col && this._queue[0].queue_item_id === id) {
+      const l = this._queue.slice(1); this._queue = l; this._renderTray();
+      this._do(this._colDo(P, (qid) => this._colSet(P, qid, l.map((x) => x.media_content_id))));
+      return;
+    }
     this._queue = this._queue.filter((x) => x.queue_item_id !== id); this._renderTray();
     this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || this._player, queue_item_id: id }).catch((err) => { this._loadQueue(); throw err; }));
   }
@@ -1259,8 +1265,11 @@ class MAEasyPlayerCard extends HTMLElement {
   _qMove(id, to) {
     const from = this._queue.findIndex((x) => x.queue_item_id === id);
     if (from < 0 || to < 0 || to >= this._queue.length || to === from) { this._renderTray(); return; }
-    const q = this._queue.slice(); q.splice(to, 0, q.splice(from, 1)[0]); this._queue = q; this._renderTray();
-    const s = this._st(this._queueEnt || this._player), qid = (s && s.attributes.active_queue) || this._qQid;
+    const q = this._queue.slice(); q.splice(to, 0, q.splice(from, 1)[0]);
+    const col = this._collecting(), P = this._player;
+    this._queue = q; this._renderTray();
+    if (col && (to === 0 || from === 0)) { this._do(this._colDo(P, (qid) => this._colSet(P, qid, q.map((x) => x.media_content_id)))); return; }
+    const s = this._st(this._queueEnt || this._player), qid = col ? this._colQid(P) : (s && s.attributes.active_queue) || this._qQid;
     this._do(this._ma('player_queues/move_item', { queue_id: qid, queue_item_id: id, pos_shift: to === 0 ? 0 : to - from }).finally(() => {
       clearTimeout(this._qMoveT); this._qMoveT = setTimeout(() => this._loadQueue(), 900);
     }));
@@ -1438,8 +1447,9 @@ class MAEasyPlayerCard extends HTMLElement {
     this._midFit();
     const sa = this.shadowRoot.querySelector('[data-a="stopall"]'), inf = this.shadowRoot.querySelector('.info');
     if (!sa || !inf) return;
+    /* Only while the volume bar keeps enough room beside its buttons. */
     const ir = inf.getBoundingClientRect(), d = Math.round(ir.right - sa.getBoundingClientRect().left + 12);
-    inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 ? d : 0) + 'px');
+    inf.style.setProperty('--endpad', (d > 0 && d < ir.width * 0.6 && ir.width - d >= 480 ? d : 0) + 'px');
     this._gvFit();
     this._artFit();
   }
@@ -1739,6 +1749,7 @@ class MAEasyPlayerCard extends HTMLElement {
           ${this._config.show_playing_on === false ? '' : `<span class="kicker">${esc(kicker)}</span>`}
           <div class="ttl"><h2 class="title">${esc(active ? m.title : T_('Pick some music'))}</h2>${heart || plus ? `<span class="ttlbtns">${heart}${plus}</span>` : ''}</div>
           <span class="artist">${esc(active ? [m.artist, m.album].filter((x, i, l) => x && l.findIndex((y) => String(y || '').toLowerCase() === String(x).toLowerCase()) === i).join(' · ') : T_('Start a playlist, artist, album or station from the menu.'))}</span>
+          ${active ? '' : '<div class="nowcol"></div>'}
         </div>
         ${rec && rec.length ? this._htmlRecent(rec) : ''}
         ${live ? `<div class="prog-wrap live" aria-label="Live"><div class="liveline"><span class="livetag"><i></i>LIVE</span></div></div>` : active ? `<div class="prog-wrap"><div class="prog" data-a="seek"><div class="progfill"></div></div><div class="times"><span class="t-pos">0:00</span><span class="t-dur">${fmt(m.dur)}</span></div></div>` : ''}
@@ -1817,6 +1828,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const q = this._queue;
     t.innerHTML = `<div class="trayhead"><h3>${T_('Up next')} · ${q.length ? T_('{0} songs', q.length) : T_('empty')}</h3>
         <div class="row">${this._config.save_playlist && q.length ? `<button class="pill green sm savebtn" data-a="saveq" aria-label="${T_('Save as a playlist')}">${I.save}<span>${T_('Save')}</span></button>` : ''}<button class="pill red sm" data-a="clearq">${T_('Clear')}</button><button class="circ" data-a="queue" aria-label="${T_('Close queue')}">${I.chevRight}</button></div></div>
+      ${this._collecting() && !this._config.display_only ? `<button class="pill green colplay" data-a="playpause">${I.play}<span>${T_('Play')}</span></button>` : ''}
       ${this._qsShow() ? `<div class="qsets">${[['crossfade', T_('Smart fades'), 'fades'], ['autoplay', T_('Autoplay'), 'auto']].map(([k, l, i]) => `<span class="qset"><button type="button" class="eqtgl sm ${this._qState[k] ? 'on' : ''}" data-a="qset" data-k="${k}" role="switch" aria-checked="${!!this._qState[k]}"><span>${l}</span><i></i></button><button type="button" class="infob" data-a="info" data-i="${i}" aria-label="${T_('About {0}', l)}">${I.info}</button></span>`).join('')}</div>` : ''}
       <div class="qlist">${!this._mqEntry ? '<p class="muted">' + T_('Install “Music Assistant Queue Actions” (mass_queue) to see the queue.') + '</p>' :
         q.length ? q.map((it) => `<div class="qrow"><span class="qbin" aria-hidden="true">${I.bin}<span>${T_('Remove')}</span></span><div class="qitem" data-id="${esc(it.queue_item_id)}">
@@ -1831,6 +1843,8 @@ class MAEasyPlayerCard extends HTMLElement {
     if (otop) t.querySelector('.qlist').scrollTop = otop;
     const qb = this.shadowRoot.querySelector('[data-a="queue"].qbtn span');
     if (qb) qb.textContent = T_('Up next') + (q.length ? ' · ' + q.length : '');
+    const cb = this.shadowRoot.querySelector('.nowcol');
+    if (cb) cb.innerHTML = this._collecting() ? `<span>${q.length === 1 ? T_('1 song collected') : T_('{0} songs collected', q.length)}</span>${this._config.display_only ? '' : `<button class="pill green sm" data-a="playpause">${I.play}<span>${T_('Play')}</span></button>`}` : '';
   }
 
   _htmlLibrary(v) {
@@ -2325,6 +2339,7 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Clear Up next one song at a time, last first. mass_queue's clear_queue_from_here stops at the first song
      Music Assistant won't remove (the one already lined up next) and leaves the rest; this skips that one. */
   async _clearQueue() {
+    if (this._collecting()) { const P = this._player; this._queue = []; this._renderTray(); await this._colDo(P, (qid) => this._colSet(P, qid, [])); return; }
     const ent = this._queueEnt || this._player;
     for (let round = 0; round < 10; round++) {
       const ids = this._queue.map((x) => x.queue_item_id).filter(Boolean).reverse();
@@ -2339,8 +2354,10 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   async _loadQueue() {
-    if (!this._mqEntry || !this._player) { this._queue = []; this._renderTray(); return; }
+    if (!this._mqEntry || !this._player) { this._queue = []; this._colP = null; this._renderTray(); return; }
     const s = this._st(this._player);
+    if (this._mayCollect(this._player)) { await this._loadCollected(this._player); return; }
+    this._colP = null;
     if (!s || (!['playing', 'paused'].includes(s.state) && !this._isPausedHere(this._player))) { this._queue = []; this._renderTray(); return; }
     try {
       const get = async (ent) => {
@@ -2384,18 +2401,77 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   /* Upcoming songs straight from Music Assistant (player_queues/get + player_queues/items), in the same shape as mass_queue's list. */
+  /* ---------------- collecting songs while nothing plays ---------------- */
+  /* With nothing playing, "Add to queue" and "Play next" collect songs in Up next without starting them. Music Assistant
+     keeps the list, so it shows on every screen. A queue left over from earlier isn't a collection: the first song replaces it. */
+  _mayCollect(p) {
+    const s = this._st(p);
+    return !!s && !!this._mqEntry && !['playing', 'paused', 'buffering', 'unavailable', 'unknown'].includes(s.state) && !this._isPausedHere(p) && !!this._colQid(p);
+  }
+  _colQid(p) { const s = this._st(p); return (s && s.attributes.active_queue) || (this._entToPid && this._entToPid[p]) || ''; }
+  _collecting() { return !!this._colP && this._colP === this._player && this._queue.length > 0 && this._mayCollect(this._player); }
+  /* The songs collected on a queue. A queue that was stopped partway gives the songs left in it instead (rest). */
+  async _collected(qid) {
+    const q = await this._ma('player_queues/get', { queue_id: qid });
+    if (!q || q.state !== 'idle') return { busy: !!q };
+    if (q.ended) return {};
+    const at = q.current_index || 0;
+    const items = (await this._ma('player_queues/items', { queue_id: qid, limit: 500, offset: at })) || [];
+    const own = items.filter((it) => !it.added_by_autoplay);
+    if (!at && !(q.elapsed_time > 0) && !(items[0] && items[0].streamdetails)) return { items: own.map((it) => this._qItem(it)) };
+    /* Stopped partway: worth asking about only when songs follow the one it stopped at. */
+    const rest = own.filter((it) => it.media_item && it.media_item.uri && it.media_item.media_type === 'track');
+    return rest.length > 1 ? { rest: rest.map((it) => it.media_item.uri) } : {};
+  }
+  async _loadCollected(p) {
+    let l = [];
+    try { l = (await this._collected(this._colQid(p))).items || []; } catch (e) { /* nothing to show */ }
+    if (p !== this._player || !this._mayCollect(p)) return;
+    this._queue = l; this._queueErr = null; this._queueEnt = p; this._colP = p;
+    this._renderTray();
+  }
+  /* One change at a time: a quick second tap must see the song the first one added. */
+  _colDo(p, fn) {
+    const run = () => fn(this._colQid(p));
+    this._colChain = (this._colChain || Promise.resolve()).then(run, run);
+    return this._colChain.finally(() => { if (p === this._player) return this._loadQueue(); });
+  }
+  _colAdd(p, uris) { return this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'add' }, { entity_id: p }); }
+  /* Music Assistant won't move or remove the first song of a stopped queue, so the list is written anew. */
+  async _colSet(p, qid, uris, back) {
+    await this._ma('player_queues/clear', { queue_id: qid });
+    if (!uris.length) return;
+    try { await this._colAdd(p, uris); }
+    catch (e) { if (back && back.length) await this._colAdd(p, back).catch(() => {}); throw e; } /* put the old songs back */
+  }
+  _collect(p, uri, name, first) {
+    return this._colDo(p, async (qid) => {
+      const c = await this._collected(qid);
+      if (c.busy) { await this._svc('music_assistant', 'play_media', { media_id: uri, media_type: 'track', enqueue: first ? 'next' : 'add' }, { entity_id: p }); return; }
+      let had = (c.items || []).map((it) => it.media_content_id);
+      if (c.rest) {
+        const a = await this._askChoice(T_('{0} songs are left from last time.', c.rest.length), [['new', T_('Start fresh')], ['keep', first ? T_('Add before them') : T_('Add after them'), 'green']]);
+        if (!a) return false;
+        if (a === 'keep') { had = c.rest; await this._colSet(p, qid, first ? [uri].concat(had) : had.concat(uri), had); return; }
+      }
+      if (!had.length) await this._colSet(p, qid, [uri]);
+      else if (first) await this._colSet(p, qid, [uri].concat(had), had);
+      else await this._colAdd(p, [uri]);
+    }).then((x) => { if (x !== false) this._toast(T_('Added {0} to Up next', name)); }).catch((e) => this._problem(e, 'track'));
+  }
+  _qItem(it) {
+    const m = it.media_item || {};
+    const artists = (m.artists || []).map((x) => x && x.name).filter(Boolean).join(', ');
+    return { queue_item_id: it.queue_item_id, media_title: m.name || it.name || '', media_artist: artists,
+      media_image: this._imgOf(it) || this._imgOf(m), media_content_id: m.uri || '' };
+  }
   async _rawQueue(qid) {
     if (!qid) throw new Error('no active queue for this speaker');
     const q = await this._ma('player_queues/get', { queue_id: qid });
     if (!q) throw new Error('queue ' + qid + ' not found');
     const start = (q.current_index == null ? -1 : q.current_index) + 1;
     const items = (await this._ma('player_queues/items', { queue_id: qid, limit: 50, offset: start })) || [];
-    return items.map((it) => {
-      const m = it.media_item || {};
-      const artists = (m.artists || []).map((x) => x && x.name).filter(Boolean).join(', ');
-      return { queue_item_id: it.queue_item_id, media_title: m.name || it.name || '', media_artist: artists,
-        media_image: this._imgOf(it) || this._imgOf(m), media_content_id: m.uri || '' };
-    });
+    return items.map((it) => this._qItem(it));
   }
 
   async _runSearch() {
@@ -2594,7 +2670,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const odd = (this._isGroupEnt(P) || (mp && mp.type === 'group')) && targets.length === 1 && targets[0] === this._entToPid[P];
     const PRE = [['Flat', 0, 0, 0], ['Bass boost', 6, 0, 1], ['Vocals', -2, 4, 2], ['Bright', 0, 0, 5]].map(([n, ...v]) => [T_(n), ...v]);
     const who = targets.length > 1 ? targets.map((x) => this._eqPidName(x)).join(' + ') : this._name(P);
-    const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+    const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
     const box = document.createElement('div'); box.className = 'ask eqask';
     const db = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + ' dB';
     const draw = () => {
@@ -2661,7 +2737,7 @@ class MAEasyPlayerCard extends HTMLElement {
      this one blurs its input and removes itself, so the keyboard closes. Resolves to the trimmed name, or '' if cancelled. */
   _askName(label, def, hint) {
     return new Promise((resolve) => {
-      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<form class="askcard"><label class="sec" for="maep-ask">${esc(label)}</label>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
         <input id="maep-ask" type="text" autocomplete="off" enterkeyhint="done" value="${esc(def || '')}">
@@ -2680,12 +2756,13 @@ class MAEasyPlayerCard extends HTMLElement {
   /* In-card multiple-choice box: resolves to the picked value, or '' for Cancel / a tap outside. */
   _askChoice(label, opts, hint, noCancel) {
     return new Promise((resolve) => {
-      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
         <div class="row wrap askbtns">${noCancel || (opts.length === 1 && opts[0][0] === '') ? '' : '<button type="button" class="pill sm" data-x="">' + T_('Cancel') + '</button>'}${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
+      box._gone = () => done(''); /* another dialog took its place */
       box.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x); else if (e.target === box) done(''); });
       root.appendChild(box);
     });
@@ -2779,7 +2856,7 @@ class MAEasyPlayerCard extends HTMLElement {
   /* In-card playlist picker: resolves to the playlist's id, 'new', or '' when closed. */
   _askPlaylist(title, list) {
     return new Promise((resolve) => {
-      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
       box.innerHTML = `<div class="askcard"><span class="askq">${esc(T_('Add “{0}” to which playlist?', title))}</span>
         <div class="plpick"><button type="button" class="plrow" data-x="new"><span class="qart plnew">${I.plus}</span><b>${T_('New playlist')}</b></button>${list.map((p) => { const img = this._imgOf(p), ok = img && !(location.protocol === 'https:' && /^http:/i.test(img)); return `<button type="button" class="plrow" data-x="${esc(p.item_id)}"><span class="qart" style="background:${gradFor(p.name)}">${ok ? `<img loading="lazy" src="${esc(img)}" alt="" onerror="this.remove()">` : ''}</span><b>${esc(p.name)}</b></button>`; }).join('')}</div>
@@ -3293,7 +3370,8 @@ class MAEasyPlayerCard extends HTMLElement {
       }
       case 'enqueue': if (P) {
         const nx = b.dataset.q === 'next';
-        this._playItem(b.dataset.uri, 'track', b.dataset.n, nx ? 'next' : 'add').then(() => setTimeout(() => this._loadQueue(), 1000));
+        if (this._mayCollect(P)) this._collect(P, b.dataset.uri, b.dataset.n, nx);
+        else this._playItem(b.dataset.uri, 'track', b.dataset.n, nx ? 'next' : 'add').then(() => setTimeout(() => this._loadQueue(), 1000));
       } break;
       case 'fav': this._favToggle(); break;
       case 'libfav': { const v = this._view; this._libFav[v] = !this._libFav[v]; this._lib[v] = null; this._renderView(); this._loadLib(v); break; }
@@ -3478,6 +3556,8 @@ img.broken{display:none}
 .tray{position:absolute;top:12px;right:12px;bottom:12px;width:360px;max-width:calc(100% - 24px);z-index:3;display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:26px;border:1px solid rgba(255,255,255,.16);background:rgba(10,12,22,.84);backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);box-shadow:-24px 0 60px -20px rgba(0,0,0,.8);transition:transform .35s ease,opacity .35s ease;transform:translateX(calc(100% + 24px));opacity:0;pointer-events:none}
 .tray.open{transform:none;opacity:1;pointer-events:auto}
 .trayhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.colplay{flex:none;justify-content:center}
+.nowcol{display:flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:17px;font-weight:600;margin-top:4px}.nowcol:empty{display:none}
 .trayhead .savebtn{padding:0 12px 0 10px;gap:6px}
 .trayhead h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:rgba(226,232,255,.8)}
 .qlist{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
@@ -4151,6 +4231,8 @@ const MAEP_STRINGS = {
     'Show menus': 'Menüs zeigen', 'Full screen': 'Vollbild', 'Hide transcript': 'Transkript ausblenden', 'Show transcript': 'Transkript zeigen', 'Transcript': 'Transkript',
     'Hide lyrics': 'Songtext ausblenden', 'Show lyrics': 'Songtext zeigen', 'Lyrics': 'Songtext', 'Instant mix': 'Sofort-Mix',
     // queue
+    'Added {0} to Up next': '{0} zu „Als Nächstes“ hinzugefügt', '1 song collected': '1 Song gesammelt', '{0} songs are left from last time.': 'Vom letzten Mal sind noch {0} Songs übrig.',
+    'Start fresh': 'Neu anfangen', 'Add after them': 'Dahinter einreihen', 'Add before them': 'Davor einreihen', '{0} songs collected': '{0} Songs gesammelt',
     'Up next': 'Als Nächstes', '{0} songs': '{0} Songs', 'empty': 'leer', 'Save as a playlist': 'Als Playlist speichern', 'Save': 'Speichern', 'Clear': 'Leeren',
     'Close queue': 'Warteschlange schließen', 'Smart fades': 'Überblenden', 'Autoplay': 'Autoplay', 'About {0}': 'Über {0}',
     'Drag to move': 'Zum Verschieben ziehen', 'Move {0}: drag, or use the arrow keys': '{0} verschieben: ziehen oder Pfeiltasten benutzen', 'Remove from queue': 'Aus Warteschlange entfernen',
