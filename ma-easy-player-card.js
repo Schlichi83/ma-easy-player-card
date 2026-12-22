@@ -562,6 +562,9 @@ class MAEasyPlayerCard extends HTMLElement {
 
   connectedCallback() {
     if (this._preview) this._pvFit();
+    if (!this._azOnScroll) { this._azOnScroll = () => this._azScroll(); this._azOnResize = () => { if (this._$) this._azFit(); }; }
+    window.addEventListener('scroll', this._azOnScroll, { capture: true, passive: true });
+    window.addEventListener('resize', this._azOnResize);
     this._lastTouch = Date.now();
     if (!this._tick) this._tick = setInterval(() => { this._maWatch(); this._tickProgress(); this._checkIdle(); this._radioStaleTick(); if (this._opt && Date.now() - this._opt.at >= 8000) { this._opt = null; this._sig = null; this._onHass(); } if (this._sleepLeft() !== this._sleepShown) { this._sleepShown = this._sleepLeft(); this._onHass(); } }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
@@ -614,6 +617,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (this._pvRo) { this._pvRo.disconnect(); this._pvRo = null; this._pvHost = null; }
     clearInterval(this._tick); this._tick = null;
     clearInterval(this._lyrTick); this._lyrTick = null;
+    window.removeEventListener('scroll', this._azOnScroll, { capture: true }); window.removeEventListener('resize', this._azOnResize);
   }
 
   /* ---------------- setup ---------------- */
@@ -659,6 +663,7 @@ class MAEasyPlayerCard extends HTMLElement {
     root.addEventListener('pointerdown', (e) => this._qDragStart(e));
     root.addEventListener('pointerdown', (e) => this._qSwipeStart(e));
     root.addEventListener('pointerdown', (e) => this._azStart(e));
+    root.addEventListener('scroll', () => this._azScroll(), { capture: true, passive: true });
     root.addEventListener('keydown', (e) => {
       /* The grip in Up next also works from a keyboard. */
       const g = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest && e.target.closest('.qgrip');
@@ -1441,6 +1446,7 @@ class MAEasyPlayerCard extends HTMLElement {
 
   _renderView() {
     const v = this._view, el = this._$('.view');
+    el.classList.remove('page');
     if (this._maDown) { el.classList.remove('scroll'); this._$('.main').classList.remove('isnow'); el.innerHTML = this._htmlDown(); return; }
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
     if (v === 'now') { el.innerHTML = this._htmlNow(); requestAnimationFrame(() => { this._gvFit(); this._artFit(); }); }
@@ -1865,12 +1871,39 @@ class MAEasyPlayerCard extends HTMLElement {
     const last = more ? this._azOf(this._lib[v][this._lib[v].length - 1].name) : '';
     return `<nav class="azbar" aria-label="${T_('Jump to a letter')}">${'#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `<button data-a="az" data-l="${l}"${have.has(l) || (more && l >= last) ? '' : ' disabled'}>${l}</button>`).join('')}</nav>`;
   }
-  /* The bar stays in place beside the list, as tall as the visible part of the page. */
+  /* The bar stays in place beside the list, as tall as the visible part of the page. Where the card has no fixed
+     height (e.g. in a sidebar or masonry view) the list doesn't scroll by itself, the whole dashboard page does. */
   _azFit() {
-    const el = this._$('.view'), bar = el && el.querySelector('.azbar'); if (!bar) return;
-    const own = getComputedStyle(el).overflowY === 'auto', head = el.querySelector('.libhead');
-    const h = own ? el.clientHeight - (head ? head.offsetHeight + 14 : 0) : window.innerHeight - 280;
+    const el = this._$('.view'); if (!el) return;
+    el.classList.remove('page');
+    const bar = el.querySelector('.azbar'); if (!bar) return;
+    bar.style.height = '240px';
+    const own = getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight + 1, head = el.querySelector('.libhead');
+    el.classList.toggle('page', !own);
+    const h = own ? el.clientHeight - (head ? head.offsetHeight + 14 : 0) : window.innerHeight - (parseFloat(getComputedStyle(bar).top) || 0) - 16;
     bar.style.height = Math.max(240, Math.min(h, 760)) + 'px';
+    this._azMark();
+  }
+  /* Mark the letter of the first row in sight while the list scrolls. */
+  _azMark() {
+    const el = this._$ && this._$('.view'), bar = el && el.querySelector('.azbar'); if (!bar) return;
+    const top = el.classList.contains('page') ? parseFloat(getComputedStyle(bar).top) || 0 : el.getBoundingClientRect().top;
+    const tiles = el.querySelectorAll('.azwrap .tile');
+    let a = 0, z = tiles.length - 1;
+    while (a < z) { const m = (a + z) >> 1; if (tiles[m].getBoundingClientRect().bottom > top + 24) z = m; else a = m + 1; }
+    /* A row can hold several letters: the one just picked wins as long as it's in that row. */
+    const of = (i) => { const it = (this._lib[this._view] || [])[i]; return it ? this._azOf(it.name) : ''; };
+    let l = of(a);
+    if (this._azPick && tiles[a]) {
+      const y = tiles[a].getBoundingClientRect().top;
+      for (let i = a; i < tiles.length && Math.abs(tiles[i].getBoundingClientRect().top - y) < 4; i++) if (of(i) === this._azPick) { l = this._azPick; break; }
+      if (l !== this._azPick) this._azPick = null;
+    }
+    for (const b of bar.children) b.classList.toggle('at', b.dataset.l === l);
+  }
+  _azScroll() {
+    if (this._azRaf || (this._view !== 'artists' && this._view !== 'albums')) return;
+    this._azRaf = requestAnimationFrame(() => { this._azRaf = 0; this._azMark(); });
   }
   /* Scroll to a letter. With load, pages that aren't there yet are fetched first. */
   async _azGo(letter, load) {
@@ -1889,8 +1922,10 @@ class MAEasyPlayerCard extends HTMLElement {
     /* Nothing under this letter: go to the next one there is. */
     if (i < 0 && load) i = (this._lib[v] || []).findIndex((it) => this._azOf(it.name) > letter);
     const el = this._$('.view'), t = i >= 0 && el.querySelectorAll('.azwrap .tile')[i]; if (!t) return;
-    if (getComputedStyle(el).overflowY === 'auto') el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+    this._azPick = this._azOf(this._lib[v][i].name);
+    if (!el.classList.contains('page')) el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
     else t.scrollIntoView({ block: 'start' });
+    this._azMark();
   }
 
   _tile(it, v, i) {
@@ -3433,8 +3468,8 @@ img.broken{display:none}
 .gvol .vol{height:12px}
 .volico.gmute svg{width:22px;height:22px}
 @media (max-width:700px){.gvols{max-height:none;overflow:visible}}
-/* Phones scroll the whole page: keep clear of Home Assistant's own header. */
-@media (max-width:700px){.azwrap .azbar{top:64px}.azwrap .tile{scroll-margin-top:64px}}
+/* Where the whole page scrolls: keep clear of Home Assistant's own header. */
+.view.page{overflow:visible}.view.page .azbar{top:calc(var(--header-height,56px) + 8px)}.view.page .azwrap .tile{scroll-margin-top:calc(var(--header-height,56px) + 8px)}
 .gpct{flex:none;width:28px;text-align:right;font-size:13px;color:rgba(226,232,255,.7);font-variant-numeric:tabular-nums}
 .npbtns{position:absolute;top:20px;right:20px;z-index:2;display:flex;gap:10px}
 .mixbtn{border-color:rgba(196,181,253,.5)!important}.mixbtn svg{color:#C4B5FD}
@@ -3611,6 +3646,7 @@ img.broken{display:none}
 .azbar{position:sticky;top:0;flex:none;width:34px;display:flex;flex-direction:column;touch-action:none;-webkit-user-select:none;user-select:none}
 .azbar button{flex:1 1 0;min-height:0;padding:0;border:none;background:transparent;border-radius:9px;font-size:13px;font-weight:600;line-height:1;color:rgba(236,240,255,.85)}
 .azbar button:disabled{color:rgba(236,240,255,.24);cursor:default}
+.azbar button.at{color:var(--gl2);background:rgba(var(--grgb),.2)}
 .azbar button.on{background:var(--g);color:var(--gink)}
 .plpick{display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow-y:auto}
 .plrow{flex:none;display:flex;align-items:center;gap:14px;min-height:58px;padding:6px 10px;border:none;border-radius:16px;background:rgba(255,255,255,.06);text-align:left}
