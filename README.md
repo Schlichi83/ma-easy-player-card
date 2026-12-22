@@ -191,12 +191,14 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - Big play/pause, previous/next, shuffle, repeat and a dedicated **stop** button
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
-- **Up next** slide-out tray: tap a song to jump to it, ▲ / ▼ to move it, ✕ to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Up next** slide-out tray: tap a song to jump to it, drag it by its grip to move it, swipe it left (or tap ✕) to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
 - **Sleep timer:** the moon button stops the music after 15–90 minutes, using Music Assistant's own timer
 - **LIVE** in place of the progress bar on radio stations
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
 - **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
 - **Favorites:** a heart beside the title marks the song or station as a Music Assistant favorite
+- **Add to a playlist:** the plus beside the heart puts the current song into one of your playlists, or a new one
+- **Tells you when Music Assistant is down:** a notice replaces the page, and the card comes back by itself
 - **Podcasts and audiobooks:** Back 10 / Ahead 30 buttons, and a **Transcript** for episodes that publish one
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
 - **Follows the music:** when a speaker starts playing music from Music Assistant, the card switches to it automatically (unless you picked a speaker yourself in the last 2 minutes)
@@ -206,12 +208,14 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - **Discover:** genre tiles (tap for albums, or the shuffle icon to play the genre) and Music Assistant's suggestion rows, scrolling sideways
 - Playlists, Artists, Albums and Radio from your Music Assistant library
 - Sort A–Z, Recently played or Most played, or show only your **Favorites**
+- **Letter bar** on Artists and Albums: tap a letter, or slide along the bar, to jump there
 - **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some
 - Search across your library and providers, with filters; your library comes first, close matches catch typos, and recent searches are one tap away. Songs have **Play next** and **+** to add to the end of the queue
 
 **Speakers and grouping**
 
-- Tap the speaker name at the top to open the Speakers screen, then **Select** a speaker to control it
+- Tap the speaker name at the top to open the Speakers screen, then tap a speaker to control it
+- Speakers with music show its cover, play/pause and their volume, so you can change them without selecting them first
 - **Add / Remove** speakers to build a group; only speakers Music Assistant says can group together are offered, the rest show "Can't group"
 - **Move music here** transfers the queue to another speaker
 - **Power button** for speakers Music Assistant can switch on and off
@@ -389,6 +393,7 @@ include:
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `favorites` | boolean | `true` | Shows the heart beside the title on Now Playing and the **Favorites** button on the library pages. Needs `mass_queue`. |
+| `add_to_playlist` | boolean | `true` | Shows the plus beside the heart on Now Playing that adds the current song to one of your playlists (those Music Assistant can edit) or a new one. Needs `mass_queue`. |
 | `power_buttons` | boolean | `true` | Shows a power button on the Speakers screen for speakers with a power control in Music Assistant. Needs `mass_queue`. |
 | `show_podcasts` | boolean | auto | The **Podcasts** menu button shows by itself once Music Assistant has podcasts or audiobooks. `false` hides it; `true` shows it even before. Needs `mass_queue`. |
 | `transcripts` | boolean | `true` | Shows the **Transcript** button for podcast episodes that publish one. On `display_only` views a transcript shows while `lyrics_entity` is on. |
