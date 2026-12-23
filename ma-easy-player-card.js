@@ -4368,6 +4368,7 @@ img.broken{display:none}
 .mini{position:sticky;bottom:96px;z-index:4;margin-bottom:96px;background:linear-gradient(150deg,rgba(var(--grgb),.2),rgba(255,255,255,.05) 60%),rgba(14,17,28,.95);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 }
 .askitem{display:flex;align-items:center;gap:14px;min-width:0}.askitem>div{min-width:0;display:flex;flex-direction:column;gap:3px}
+.askitem .askq,.askitem .askhint{margin:0;padding:0}
 .askpic{flex:none;width:60px;height:60px;border-radius:13px;overflow:hidden}.askpic.round{border-radius:50%}.askpic img{display:block;width:100%;height:100%;object-fit:cover}
 /* List view: the same tiles as rows (small cover, name, play button at the end). */
 .rowsbtn{padding:0 11px}.rowsbtn svg{color:inherit}
