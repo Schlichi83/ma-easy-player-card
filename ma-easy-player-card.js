@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test4';
+const CCM_VERSION = '2.14.0-test5';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -3131,11 +3131,11 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   /* In-card multiple-choice box: resolves to the picked value, or '' for Cancel / a tap outside. */
-  _askChoice(label, opts, hint, noCancel) {
+  _askChoice(label, opts, hint, noCancel, pic) {
     return new Promise((resolve) => {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old._gone ? old._gone() : old.remove();
       const box = document.createElement('div'); box.className = 'ask';
-      box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
+      box.innerHTML = `<div class="askcard">${pic ? `<div class="askitem">${pic}<div><span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}</div></div>` : `<span class="askq">${esc(label)}</span>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}`}
         <div class="row wrap askbtns">${noCancel || (opts.length === 1 && opts[0][0] === '') ? '' : '<button type="button" class="pill sm" data-x="">' + T_('Cancel') + '</button>'}${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
       let fin = false;
       const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
@@ -3269,7 +3269,11 @@ class MAEasyPlayerCard extends HTMLElement {
     if (type === 'artist' && this._config.artist_tap === 'play') opts.push(['open', T_('Show their albums')]);
     if ((type === 'album' && !this._albumTapOn()) || (type === 'playlist' && this._config.playlist_tap === 'play')) opts.push(['songs', T_('Show the songs')]);
     if (canFav) opts.push(['fav', fav ? T_('Remove from favorites') : T_('Add to favorites')]);
-    const v = await this._askChoice(name, opts);
+    /* Cover and artist beside the name, so a title like "×" can't be taken for a close button. */
+    const im = t.querySelector('img'), src = im && !im.classList.contains('broken') && im.naturalWidth ? im.currentSrc || im.src : '', sub = t.querySelector('.tsub');
+    const kind = { artist: 'Artist', album: 'Album', playlist: 'Playlist', radio: 'Radio', audiobook: 'Audiobook' }[type];
+    const hint = [kind ? T_(kind) : '', sub ? sub.textContent.trim() : ''].filter(Boolean).join(' · ');
+    const v = await this._askChoice(name, opts, hint, false, `<span class="askpic${type === 'artist' ? ' round' : ''}" style="background:${gradFor(name)}">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>`);
     if (!v) return;
     if (v === 'open') { this._openArtist(uri, name, this._imgUrl(t)); return; }
     if (v === 'songs') { const sb = t.querySelector('.tsub'); this._openAlbum(uri, name, this._imgUrl(t), sb ? sb.textContent : ''); return; }
@@ -4363,6 +4367,8 @@ img.broken{display:none}
 /* 2.7.2: the bottom margin lets the last item (e.g. the bottom speaker) scroll up clear of the floating now-playing bar. */
 .mini{position:sticky;bottom:96px;z-index:4;margin-bottom:96px;background:linear-gradient(150deg,rgba(var(--grgb),.2),rgba(255,255,255,.05) 60%),rgba(14,17,28,.95);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 }
+.askitem{display:flex;align-items:center;gap:14px;min-width:0}.askitem>div{min-width:0;display:flex;flex-direction:column;gap:3px}
+.askpic{flex:none;width:60px;height:60px;border-radius:13px;overflow:hidden}.askpic.round{border-radius:50%}.askpic img{display:block;width:100%;height:100%;object-fit:cover}
 /* List view: the same tiles as rows (small cover, name, play button at the end). */
 .rowsbtn{padding:0 11px}.rowsbtn svg{color:inherit}
 .grid.asrows{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:8px 14px}
