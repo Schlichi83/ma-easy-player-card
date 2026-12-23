@@ -32,6 +32,24 @@ What that means for you:
 
 ---
 
+## What's new in 2.14.0
+
+A big one again, with a lot of it from @Schlichi83. Thank you!
+
+- **Fix: the long-press menu on touch screens.** Lifting your finger could close the menu right away or pick the entry under it. Thanks to @Schlichi83 (#18).
+- **Move through long lists quickly.** Artists, Albums, Playlists, Radio and Audiobooks (sorted A–Z) get a slider on the right edge: grab it and a box shows the letter you're at. Prefer letters? Choose a # A–Z bar instead under Layout and buttons → Long lists. The card only loads the part you jump to, so it works with big libraries, and there's no more "Load more" on these lists.
+- **Tiles or a list.** A button at the top of Artists, Albums, Playlists, Radio and Audiobooks switches between big tiles and a compact list.
+- **Speakers page.** Speakers with music show their cover, play/pause and volume, so you can change them without selecting them first. Tap a speaker to select it. Thanks to @Schlichi83 (#18).
+- **Up next:** drag a song by its grip to move it, swipe it left to remove it. Thanks to @Schlichi83 (#18).
+- **Add to a playlist.** The plus beside the heart puts the current song into one of your playlists, or a new one. Thanks to @Schlichi83 (#18).
+- **Collect songs for later.** With nothing playing, Add to queue and Play next put songs into Up next without starting them; press Play when you're ready. Thanks to @Schlichi83 (#18).
+- **Audiobooks** have their own page to continue listening or start over, and the ones you started are at the top. Thanks to @Schlichi83 (#18).
+- **Covers over https.** Playlist and local-file covers that stayed colored tiles on an https dashboard now show, through Home Assistant (needs `mass_queue`). Thanks to @Schlichi83 (#18).
+- **The menu stays in view.** On phones the menu row stays at the top while you scroll, and tapping a menu button takes you to the top of that page. On dashboards that let the card grow, long lists now scroll inside the card.
+- **Back keeps your place.** Going back from an artist or album page returns to the same spot in the list.
+- **TV and wall views (`display_only`):** the album art is back to its full size (it had shrunk since 2.12.1), and the song title and progress bar sit at the bottom beside it.
+- **Also:** a clear notice when Music Assistant can't be reached, and square playlist tiles (`playlist_tiles: square`). Thanks to @Schlichi83 (#18).
+
 ## What's new in 2.13.0
 
 A big release, mostly from @Schlichi83. Thank you!
@@ -206,12 +224,15 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - Big play/pause, previous/next, shuffle, repeat and a dedicated **stop** button
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
-- **Up next** slide-out tray: tap a song to jump to it, ▲ / ▼ to move it, ✕ to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Up next** slide-out tray: tap a song to jump to it, drag it by its grip to move it, swipe it left (or tap ✕) to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Collect songs for later:** with nothing playing, **Add to queue** and **Play next** put songs into Up next without starting them (whole albums, playlists and stations too, from the long-press menu); press **Play** when you're ready. If songs are left from last time, it asks whether to keep them. Needs `mass_queue`
 - **Sleep timer:** the moon button stops the music after 15–90 minutes, using Music Assistant's own timer
 - **LIVE** in place of the progress bar on radio stations
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
 - **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
 - **Favorites:** a heart beside the title marks the song or station as a Music Assistant favorite
+- **Add to a playlist:** the plus beside the heart puts the current song into one of your playlists, or a new one
+- **Tells you when Music Assistant is down:** a notice replaces the page, and the card comes back by itself
 - **Podcasts and audiobooks:** Back 10 / Ahead 30 buttons, and a **Transcript** for episodes that publish one
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
 - **Follows the music:** when a speaker starts playing music from Music Assistant, the card switches to it automatically (unless you picked a speaker yourself in the last 2 minutes)
@@ -221,12 +242,15 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - **Discover:** genre tiles (tap for albums, or the shuffle icon to play the genre) and Music Assistant's suggestion rows, scrolling sideways
 - Playlists, Artists, Albums and Radio from your Music Assistant library
 - Sort A–Z, Recently played or Most played, or show only your **Favorites**
-- **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some
+- **Long lists made easy:** a slider with a letter box, or a # A–Z bar, on Artists, Albums, Playlists, Radio and Audiobooks. It only loads the part you jump to
+- **Tiles or a list** on Artists, Albums, Playlists, Radio and Audiobooks; each screen remembers its choice
+- **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some. The ones you started are at the top with the time left; tap a book for its page (cover, narrator, length) to **Continue listening** or **Start from the beginning**, or tap its play button to play it right away
 - Search across your library and providers, with filters; your library comes first, close matches catch typos, and recent searches are one tap away. Songs have **Play next** and **+** to add to the end of the queue
 
 **Speakers and grouping**
 
-- Tap the speaker name at the top to open the Speakers screen, then **Select** a speaker to control it
+- Tap the speaker name at the top to open the Speakers screen, then tap a speaker to control it
+- Speakers with music show its cover, play/pause and their volume, so you can change them without selecting them first
 - **Add / Remove** speakers to build a group; only speakers Music Assistant says can group together are offered, the rest show "Can't group"
 - **Move music here** transfers the queue to another speaker
 - **Power button** for speakers Music Assistant can switch on and off
@@ -378,8 +402,11 @@ include:
 | `artist_tap` | string | albums | Tapping an artist (Search, Artists, Discover) opens a page with all their albums; `play` starts the artist right away instead. |
 | `album_tap` | string | songs | Tapping an album opens its song list (tap a song to play the album from there); `play` starts the album right away instead. |
 | `playlist_tap` | string | songs | Tapping a playlist opens its song list (tap a song to play from there); `play` starts it right away instead. The play button on album, playlist and artist tiles always plays right away. |
+| `playlist_tiles` | string | wide | Shape of the playlist tiles. `square` shows the whole cover, like albums; wide cuts off its top and bottom. |
 | `return_to_now` | number | `0` | Seconds without a touch after which any other page (and Up next) goes back to Now Playing. `0` = off. Handy on wall tablets. |
 | `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
+| `library_view` | string | tiles | What Artists, Albums, Playlists, Radio and Audiobooks start as: `tiles` or `list`. The button on those pages switches, and each screen remembers it. |
+| `list_nav` | string | slider | Long A–Z lists (40 items or more): `slider` on the right edge, `letters` for a # A–Z bar, or `off` for the Load more button. |
 | `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
 | `recent_count` | number | `6` | While nothing plays, Now Playing shows "Recently heard" from Music Assistant's play log (this speaker first, then the rest; songs left out). 0 = off. Needs mass_queue. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
@@ -404,6 +431,7 @@ include:
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `favorites` | boolean | `true` | Shows the heart beside the title on Now Playing and the **Favorites** button on the library pages. Needs `mass_queue`. |
+| `add_to_playlist` | boolean | `true` | Shows the plus beside the heart on Now Playing that adds the current song to one of your playlists (those Music Assistant can edit) or a new one. Needs `mass_queue`. |
 | `power_buttons` | boolean | `true` | Shows a power button on the Speakers screen for speakers with a power control in Music Assistant. Needs `mass_queue`. |
 | `show_podcasts` | boolean | auto | The **Podcasts** menu button shows by itself once Music Assistant has podcasts or audiobooks. `false` hides it; `true` shows it even before. Needs `mass_queue`. |
 | `transcripts` | boolean | `true` | Shows the **Transcript** button for podcast episodes that publish one. On `display_only` views a transcript shows while `lyrics_entity` is on. |
@@ -445,7 +473,7 @@ Other things to know:
 
 ## Known limitations
 
-- **Library, search and Discover artwork over HTTPS.** Artwork comes straight from your Music Assistant server (usually `http://…:8095`, or whatever you set in `ma_url`). If you open your dashboard over HTTPS (for example through Nabu Casa), the browser may block those images and you'll see coloured tiles instead. Now Playing artwork always works because it goes through Home Assistant.
+- **Library, search and Discover artwork over HTTPS.** Artwork comes straight from your Music Assistant server (usually `http://…:8095`, or whatever you set in `ma_url`). If you open your dashboard over HTTPS (for example through Nabu Casa), the browser blocks those images. With Music Assistant Queue Actions (`mass_queue`) installed, the card then gets them through Home Assistant and keeps a small copy in the browser (the first time can take a minute for a long list); without it you'll see coloured tiles instead. Now Playing artwork always works because it goes through Home Assistant.
 - **Mute on speakers that don't report it:** some players (for example Music Assistant sync groups) never tell Home Assistant whether they're muted. The card remembers what it set, but each screen remembers separately, so a speaker muted from one screen won't show as muted on another.
 - **One-tap groups saved from the card live in that browser only.** Put groups you want everywhere in `presets`.
 - **Sync groups:** speakers that belong to a Music Assistant sync group are hidden individually and shown as the group. The card reads a group's speakers through Music Assistant Queue Actions (`mass_queue`). Without it, the card remembers a group's speakers in each browser, so after you change a group's speakers in Music Assistant, close and reopen the app (or clear that site's data) if the group shows an extra speaker.
@@ -455,7 +483,7 @@ Other things to know:
 - **Sleep timer** follows the speaker you set it on. For a group, set it on the group. The minutes shown are checked with Music Assistant about once a minute, so a timer set from another app can take a minute to show.
 - **Favorites** are Music Assistant's. A song playing from a streaming service is marked on that service's copy, so it can take a moment to show under Favorites on the library pages.
 - **Transcripts** only show for episodes whose show publishes one. Many shows don't.
-- **Episodes and audiobooks** pick up where you stopped because Music Assistant remembers the spot. The time left shown on the Podcasts page is as of when the page loaded.
+- **Episodes and audiobooks** pick up where you stopped because Music Assistant remembers the spot. The time left shown on the Podcasts page is as of when the page loaded. A book you started in the service's own app may only show its progress here after you've played it through Music Assistant.
 - **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---
