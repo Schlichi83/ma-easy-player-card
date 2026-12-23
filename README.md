@@ -40,7 +40,7 @@ A big one again, with a lot of it from @Schlichi83. Thank you!
 - **Move through long lists quickly.** Artists, Albums, Playlists, Radio and Audiobooks (sorted A–Z) get a slider on the right edge: grab it and a box shows the letter you're at. Prefer letters? Choose a # A–Z bar instead under Layout and buttons → Long lists. The card only loads the part you jump to, so it works with big libraries, and there's no more "Load more" on these lists.
 - **Tiles or a list.** A button at the top of Artists, Albums, Playlists, Radio and Audiobooks switches between big tiles and a compact list.
 - **Speakers page.** Speakers with music show their cover, play/pause and volume, so you can change them without selecting them first. Tap a speaker to select it. Thanks to @Schlichi83 (#18).
-- **Up next:** drag a song by its grip to move it, swipe it left to remove it. Thanks to @Schlichi83 (#18).
+- **Up next:** drag a song by its grip to move it, swipe it left and tap **Remove** to take it out (or set `swipe_remove: instant` to skip the tap). Thanks to @Schlichi83 (#18).
 - **Add to a playlist.** The plus beside the heart puts the current song into one of your playlists, or a new one. Thanks to @Schlichi83 (#18).
 - **Collect songs for later.** With nothing playing, Add to queue and Play next put songs into Up next without starting them; press Play when you're ready. Thanks to @Schlichi83 (#18).
 - **Audiobooks** have their own page to continue listening or start over, and the ones you started are at the top. Thanks to @Schlichi83 (#18).
@@ -225,7 +225,7 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - Big play/pause, previous/next, shuffle, repeat and a dedicated **stop** button
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
-- **Up next** slide-out tray: tap a song to jump to it, drag it by its grip to move it, swipe it left (or tap ✕) to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
+- **Up next** slide-out tray: tap a song to jump to it, drag it by its grip to move it, swipe it left and tap **Remove** (or tap ✕) to remove it, **Clear** to empty the rest of the queue, plus **Smart fades** and **Autoplay** switches
 - **Collect songs for later:** with nothing playing, **Add to queue** and **Play next** put songs into Up next without starting them (whole albums, playlists and stations too, from the long-press menu); press **Play** when you're ready. If songs are left from last time, it asks whether to keep them. Needs `mass_queue`
 - **Sleep timer:** the moon button stops the music after 15–90 minutes, using Music Assistant's own timer
 - **LIVE** in place of the progress bar on radio stations
@@ -425,6 +425,7 @@ include:
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
 | `sleep_timer` | boolean | `true` | Shows the **sleep timer** (moon) button left of the Sound button. Uses Music Assistant's own timer, so the speaker stops even with no screen open. Needs `mass_queue`. Hidden on `display_only` views. |
+| `swipe_remove` | string | ask | Up next: swiping a song left shows a **Remove** button to tap; `instant` removes it right away. |
 | `queue_settings` | boolean | `true` | Shows the **Smart fades** and **Autoplay** switches at the top of the Up next tray (Music Assistant's own settings for that speaker). Needs `mass_queue`. |
 | `equalizer` | boolean | `true` | Shows the **Sound** button left of the volume icon (bass, mid, treble and presets from Music Assistant's tone controls). Needs `mass_queue`. Hidden on `display_only` views. |
 | `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |

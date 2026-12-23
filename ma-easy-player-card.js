@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test6';
+const CCM_VERSION = '2.14.0-test7';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -323,6 +323,8 @@ const LIB_TITLE = { playlists: 'Playlists', artists: 'Artists', albums: 'Albums'
 const PAGE = 120;
 /* Long A–Z lists: a slider or a # A–Z bar (list_nav), from this many items on. */
 const NAV_MIN = 40;
+/* Up next: width of the Remove button behind a swiped song. */
+const QBIN_W = 116;
 const NAV_LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 /* Where a name files in Music Assistant's A–Z order: symbols are skipped and a leading article moves to the end
    ("(What's the Story)" → W, "The Beatles" → B, "DJ Khaled" → K). 0 = numbers, 1–26 = A–Z, null = can't tell (e.g. "÷"). */
@@ -1340,11 +1342,14 @@ class MAEasyPlayerCard extends HTMLElement {
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
-  /* Up next: swipe a song to the left to remove it. */
+  /* Up next: swipe a song to the left. It uncovers a Remove button to tap, so a stray swipe doesn't cost a song;
+     swipe_remove: instant removes it right away instead. */
+  _qAsk() { return this._config.swipe_remove !== 'instant'; }
   _qSwipeStart(e) {
     const it = e.target.closest && e.target.closest('.qitem');
     if (!it || this._qBusy || e.target.closest('.qgrip') || (e.button != null && e.button !== 0)) return;
     const row = it.parentNode, x0 = e.clientX, y0 = e.clientY, w = it.getBoundingClientRect().width || 1, z = w / (it.offsetWidth || w);
+    const ask = this._qAsk(), wide = QBIN_W * z, open = row.classList.contains('open');
     let on = false, dx = 0;
     const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); };
     const move = (ev) => {
@@ -1352,24 +1357,33 @@ class MAEasyPlayerCard extends HTMLElement {
       dx = ev.clientX - x0; const dy = ev.clientY - y0;
       if (!on) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (dx > 0 || Math.abs(dx) < Math.abs(dy) * 1.2) { stop(); return; }
-        on = true; this._qBusy = true; row.classList.add('swiping');
+        if (dx > 0 !== open || Math.abs(dx) < Math.abs(dy) * 1.2) { stop(); return; }
+        on = true; this._qBusy = true; if (!open) row.classList.add('swiping');
+        /* Only one song shows its button at a time. */
+        row.parentNode.querySelectorAll('.qrow.open').forEach((o) => { if (o !== row) { o.classList.remove('open'); } });
       }
-      it.style.transform = `translateX(${Math.min(0, dx) / z}px)`;
-      row.classList.toggle('go', dx < -w * 0.35);
+      if (open) return; /* swiping back to the right puts it back on release */
+      let x = Math.min(0, dx);
+      if (ask && x < -wide) x = -wide + (x + wide) * 0.25; /* a little give past the button */
+      it.style.transform = `translateX(${x / z}px)`;
+      row.classList.toggle('go', ask ? x < -wide * 0.5 : dx < -w * 0.35);
     };
     const end = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       stop();
       if (!on) return;
       this._swipeEnd = Date.now();
-      const go = ev.type === 'pointerup' && dx < -w * 0.35;
-      it.style.transition = 'transform .2s ease'; it.style.transform = go ? 'translateX(-105%)' : '';
-      setTimeout(() => { this._qBusy = false; if (go) this._qRemove(it.dataset.id); else this._renderTray(); }, 210);
+      const go = ev.type === 'pointerup' && (open ? dx < wide * 0.3 : ask ? dx < -wide * 0.5 : dx < -w * 0.35);
+      it.style.transition = 'transform .2s ease'; it.style.transform = go && !ask ? 'translateX(-105%)' : '';
+      /* The song's name stays in view beside the button, so it's clear what goes. */
+      if (ask) row.classList.toggle('open', go);
+      if (ask) this._qOpen = go ? it.dataset.id : null;
+      setTimeout(() => { this._qBusy = false; if (go && !ask) this._qRemove(it.dataset.id); else this._renderTray(); }, 210);
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   _qRemove(id) {
+    this._qOpen = null;
     const col = this._collecting(), P = this._player;
     if (col && this._queue[0].queue_item_id === id) {
       const l = this._queue.slice(1); this._queue = l; this._renderTray();
@@ -1931,7 +1945,7 @@ class MAEasyPlayerCard extends HTMLElement {
       ${this._collecting() && !this._config.display_only ? `<button class="pill green colplay" data-a="playpause">${I.play}<span>${T_('Play')}</span></button>` : ''}
       ${this._qsShow() ? `<div class="qsets">${[['crossfade', T_('Smart fades'), 'fades'], ['autoplay', T_('Autoplay'), 'auto']].map(([k, l, i]) => `<span class="qset"><button type="button" class="eqtgl sm ${this._qState[k] ? 'on' : ''}" data-a="qset" data-k="${k}" role="switch" aria-checked="${!!this._qState[k]}"><span>${l}</span><i></i></button><button type="button" class="infob" data-a="info" data-i="${i}" aria-label="${T_('About {0}', l)}">${I.info}</button></span>`).join('')}</div>` : ''}
       <div class="qlist">${!this._mqEntry ? '<p class="muted">' + T_('Install “Music Assistant Queue Actions” (mass_queue) to see the queue.') + '</p>' :
-        q.length ? q.map((it) => `<div class="qrow"><span class="qbin" aria-hidden="true">${I.bin}<span>${T_('Remove')}</span></span><div class="qitem" data-id="${esc(it.queue_item_id)}">
+        q.length ? q.map((it) => `<div class="qrow ${this._qOpen === it.queue_item_id ? 'open' : ''}">${this._qAsk() ? `<button class="qbin ask" data-a="qdel" data-id="${esc(it.queue_item_id)}" ${this._qOpen === it.queue_item_id ? '' : 'tabindex="-1" aria-hidden="true"'}>${I.bin}<span>${T_('Remove')}</span></button>` : `<span class="qbin" aria-hidden="true">${I.bin}<span>${T_('Remove')}</span></span>`}<div class="qitem" data-id="${esc(it.queue_item_id)}">
           <button class="qmain" data-a="qplay" data-id="${esc(it.queue_item_id)}">
             <span class="qart" style="background:${gradFor(it.media_title)}">${it.media_image ? `<img src="${esc(it.media_image)}" alt="" draggable="false">` : ''}</span>
             <span class="qtxt"><b>${esc(it.media_title)}</b><small>${esc(it.media_artist || '')}</small></span>
@@ -3768,6 +3782,10 @@ class MAEasyPlayerCard extends HTMLElement {
 
   _onClick(e) {
     const b = e.target.closest && e.target.closest('[data-a]');
+    /* A swiped song is waiting for Remove: a tap anywhere else in the list just puts it back. */
+    if (this._qOpen && !(b && b.classList.contains('qbin')) && Date.now() - (this._swipeEnd || 0) >= 400) {
+      const inList = e.target.closest && e.target.closest('.qlist'); this._qOpen = null; this._renderTray(); if (inList) return;
+    }
     /* In full screen, a tap anywhere that isn't a control brings the menus back. */
     if (!b && this._fs) { this._setFs(false); return; }
     if (!b) return;
@@ -3868,7 +3886,7 @@ class MAEasyPlayerCard extends HTMLElement {
         else if (c.entity) this._do(this._svc('homeassistant', 'toggle', {}, { entity_id: c.entity }));
         break;
       }
-      case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
+      case 'queue': this._queueOpen = !this._queueOpen; this._qOpen = null; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
       case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), T_('Queue cleared')); break;
       case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._qRemove(b.dataset.id); break;
@@ -4263,6 +4281,9 @@ img.broken{display:none}
 .held .qitem{background:#2A2F45;box-shadow:0 16px 30px -10px rgba(0,0,0,.9)}.held .qgrip{color:#fff}
 .qbin{display:none;position:absolute;inset:0;align-items:center;justify-content:flex-end;gap:8px;padding-right:18px;border-radius:16px;background:rgba(248,113,113,.3);color:#fff;font-size:14px;font-weight:600}
 .qbin svg{width:20px;height:20px}
+.qrow.open .qbin{display:flex}
+.qbin.ask{left:auto;width:112px;padding:0;justify-content:center;border:none;font-family:inherit;background:#DC2626}
+.qrow.open .qitem{margin-right:118px}.qrow.open .qitem>.circ,.qrow.open .qgrip{display:none}
 .swiping{overflow:hidden}.swiping .qbin{display:flex}.swiping.go .qbin{background:#DC2626}
 .swiping .qitem{background:#1E2233}
 .plpick{display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow-y:auto}
@@ -4523,6 +4544,7 @@ const MAEP_ED_LABELS = {
   equalizer: 'Show the Sound (equalizer) button',
   sleep_timer: 'Show the sleep timer button',
   queue_settings: 'Show Smart fades and Autoplay in Up next',
+  swipe_remove: 'Swiping a song in Up next',
   follow_playing: 'Switch to the speaker that starts playing',
   volume_step: 'Volume button step',
   group_volume: 'Group volume (grouped speakers: one bar for the group, a button for each speaker)',
@@ -4563,6 +4585,7 @@ const MAEP_ED_HELP = {
   transcripts: 'Appears in place of Lyrics for episodes that publish a transcript, and follows along like lyrics.',
   equalizer: 'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.',
   sleep_timer: 'A moon button left of the volume: music stops by itself after 15–90 minutes, using Music Assistant’s own timer. Needs Music Assistant Queue Actions.',
+  swipe_remove: 'Show a Remove button to tap, or remove the song right away.',
   queue_settings: 'Switches at the top of Up next for Music Assistant’s Smart fades (crossfade) and Autoplay. Needs Music Assistant Queue Actions.',
   include: 'Leave empty to show every Music Assistant speaker.',
   no_group: 'They can be played to directly but never get an Add button.',
@@ -4688,6 +4711,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'equalizer', selector: { boolean: {} } },
         { name: 'sleep_timer', selector: { boolean: {} } },
         { name: 'queue_settings', selector: { boolean: {} } },
+        { name: 'swipe_remove', selector: { select: { mode: 'dropdown', options: [['', 'Shows a Remove button'], ['instant', 'Removes it right away']].map(([value, l]) => ({ value, label: T_(l) })) } } },
         { name: 'follow_playing', selector: { boolean: {} } },
         { name: 'volume_step', selector: num(1, 25, 1, '%') },
         { name: 'group_volume', selector: { boolean: {} } },
@@ -4990,6 +5014,7 @@ const MAEP_STRINGS = {
     'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.': 'Spielt ein Radiosender einen Song mit eigenem Cover, erscheint das Senderlogo als kleines Abzeichen darauf.',
     'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
     'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
+    'Swiping a song in Up next': 'Wischen über einen Titel in „Als Nächstes“', 'Show a Remove button to tap, or remove the song right away.': 'Zeigt eine Taste „Entfernen“ zum Antippen oder entfernt den Titel sofort.', 'Shows a Remove button': 'Zeigt „Entfernen“ an', 'Removes it right away': 'Entfernt ihn sofort',
     'Long-press a saved group to delete it.': 'Eine gespeicherte Gruppe lange drücken, um sie zu löschen.', 'Delete': 'Löschen',
     'Jump through the list': 'Durch die Liste springen', 'Couldn’t jump there, try again': 'Sprung nicht möglich, bitte noch einmal versuchen',
     'Long lists: move through them with': 'Lange Listen: blättern mit', 'On long A–Z lists of artists, albums, playlists, stations and audiobooks.': 'In langen A–Z-Listen von Künstlern, Alben, Playlists, Sendern und Hörbüchern.',
