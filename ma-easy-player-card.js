@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test9';
+const CCM_VERSION = '2.14.0-test10';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1592,7 +1592,7 @@ class MAEasyPlayerCard extends HTMLElement {
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
     /* Phones: the menu stays in view on every page but Now Playing. */
     this._$('.wrap').classList.toggle('pin', v !== 'now'); this.style.setProperty('--maep-hdr', Math.round(this._hdrBottom()) + 'px');
-    if (v === 'now') { el.innerHTML = this._htmlNow(); this._titleFit(); requestAnimationFrame(() => { this._titleFit(); this._gvFit(); this._artFit(); }); }
+    if (v === 'now') { el.innerHTML = this._htmlNow(); this._applyWash(); this._titleFit(); requestAnimationFrame(() => { this._titleFit(); this._gvFit(); this._artFit(); }); }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
@@ -4068,7 +4068,7 @@ h3.sec{margin-top:10px}
 .loading{padding:40px;text-align:center;color:var(--mut)}
 /* now playing */
 .np{position:relative;overflow:hidden;flex:1;min-height:var(--maep-npminh,560px);border-radius:34px;border:1px solid rgba(255,255,255,.14);background:#0A0C16;display:flex;flex-wrap:wrap;align-items:stretch;flex-wrap:nowrap;gap:44px;padding:32px 36px}
-.wash{position:absolute;inset:-30%;opacity:.55;filter:blur(60px);pointer-events:none;transition:background 1s}
+.wash{position:absolute;inset:-30%;opacity:.55;filter:blur(60px);pointer-events:none}
 .wash.artbg{inset:-25%;opacity:1;filter:blur(var(--maep-blur,70px)) saturate(1.5) brightness(.5)}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
