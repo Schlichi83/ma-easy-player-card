@@ -38,6 +38,7 @@ const I = {
   speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7.5" r="1"/></svg>',
   chevDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   chevRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  restart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.8"/><path d="M4.5 4.3v4.5H9"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8.5 5.5v13l10.5-6.5z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="#F87171"/></svg>',
@@ -1565,7 +1566,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (v === 'now') { el.innerHTML = this._htmlNow(); requestAnimationFrame(() => { this._gvFit(); this._artFit(); }); }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
-    else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
+    else if (v === 'podcasts') { el.innerHTML = this._htmlPodcasts(); this._azFit(); }
     else if (v === 'artist') el.innerHTML = this._htmlArtist();
     else if (v === 'album') el.innerHTML = this._htmlAlbum();
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
@@ -1967,8 +1968,9 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   /* ---------------- letter bar ---------------- */
-  /* On Artists and Albums sorted A–Z, once there's enough to scroll. */
-  _azOn(v) { const l = this._lib[v]; return (v === 'artists' || v === 'albums') && (this._libSort[v] || 'sort_name') === 'sort_name' && !!l && (l.length > 24 || !!this._libMore[v]); }
+  /* On Artists, Albums and Audiobooks sorted A–Z, once there's enough to scroll. */
+  _azList(v) { return (v === 'podcasts' ? this._pod.books : this._lib[v]) || []; }
+  _azOn(v) { if (v === 'podcasts') return this._azList(v).length > 24; const l = this._lib[v]; return (v === 'artists' || v === 'albums') && (this._libSort[v] || 'sort_name') === 'sort_name' && !!l && (l.length > 24 || !!this._libMore[v]); }
   /* The letter Music Assistant files a name under: accents dropped, a leading article ignored ("The Beatles" is under B). */
   _azOf(name) {
     let n = String(name || '').toLowerCase().replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ł/g, 'l').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().replace(/^[,.:!?([{<>)\]}/`'"]+/, '');
@@ -1978,13 +1980,13 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Where a letter starts. Some names are filed differently than they read (e.g. by last name), so a match that
      fits between its neighbours wins. */
   _azFind(v, letter) {
-    const l = (this._lib[v] || []).map((it) => this._azOf(it.name)), hit = [];
+    const l = this._azList(v).map((it) => this._azOf(it.name)), hit = [];
     l.forEach((x, i) => { if (x === letter) hit.push(i); });
     const fits = hit.find((i) => (i === 0 || l[i - 1] <= letter) && (i === l.length - 1 || l[i + 1] >= letter));
     return fits !== undefined ? fits : hit.length ? hit[0] : -1;
   }
   _htmlAz(v) {
-    const have = new Set((this._lib[v] || []).map((it) => this._azOf(it.name))), more = !!this._libMore[v];
+    const have = new Set(this._azList(v).map((it) => this._azOf(it.name))), more = !!this._libMore[v];
     const last = more ? this._azOf(this._lib[v][this._lib[v].length - 1].name) : '';
     return `<nav class="azbar" aria-label="${T_('Jump to a letter')}">${'#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => `<button data-a="az" data-l="${l}"${have.has(l) || (more && l >= last) ? '' : ' disabled'}>${l}</button>`).join('')}</nav>`;
   }
@@ -2009,7 +2011,7 @@ class MAEasyPlayerCard extends HTMLElement {
     let a = 0, z = tiles.length - 1;
     while (a < z) { const m = (a + z) >> 1; if (tiles[m].getBoundingClientRect().bottom > top + 24) z = m; else a = m + 1; }
     /* A row can hold several letters: the one just picked wins as long as it's in that row. */
-    const of = (i) => { const it = (this._lib[this._view] || [])[i]; return it ? this._azOf(it.name) : ''; };
+    const of = (i) => { const it = this._azList(this._view)[i]; return it ? this._azOf(it.name) : ''; };
     let l = of(a);
     if (this._azPick && tiles[a]) {
       const y = tiles[a].getBoundingClientRect().top;
@@ -2019,7 +2021,7 @@ class MAEasyPlayerCard extends HTMLElement {
     for (const b of bar.children) b.classList.toggle('at', b.dataset.l === l);
   }
   _azScroll() {
-    if (this._azRaf || (this._view !== 'artists' && this._view !== 'albums')) return;
+    if (this._azRaf || !['artists', 'albums', 'podcasts'].includes(this._view)) return;
     this._azRaf = requestAnimationFrame(() => { this._azRaf = 0; this._azMark(); });
   }
   /* Scroll to a letter. With load, pages that aren't there yet are fetched first. */
@@ -2037,9 +2039,9 @@ class MAEasyPlayerCard extends HTMLElement {
     }
     if (this._view !== v) return;
     /* Nothing under this letter: go to the next one there is. */
-    if (i < 0 && load) i = (this._lib[v] || []).findIndex((it) => this._azOf(it.name) > letter);
+    if (i < 0 && load) i = this._azList(v).findIndex((it) => this._azOf(it.name) > letter);
     const el = this._$('.view'), t = i >= 0 && el.querySelectorAll('.azwrap .tile')[i]; if (!t) return;
-    this._azPick = this._azOf(this._lib[v][i].name);
+    this._azPick = this._azOf(this._azList(v)[i].name);
     if (!el.classList.contains('page')) el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
     else t.scrollIntoView({ block: 'start' });
     this._azMark();
@@ -3095,11 +3097,80 @@ class MAEasyPlayerCard extends HTMLElement {
   async _loadPods(tab, force) {
     const P = this._pod, key = tab === 'books' ? 'books' : 'shows';
     if (!force && P[key] && Date.now() - (P[key + 'At'] || 0) < 600000) return;
-    if (!this._mqEntry) { P[key] = []; this._renderPods(); return; }
-    try { P[key] = ((await this._ma('music/' + (tab === 'books' ? 'audiobooks' : 'podcasts') + '/library_items', { limit: 500, order_by: 'sort_name' })) || []).filter((x) => x && x.uri); }
-    catch (e) { P[key] = []; this._toast(tab === 'books' ? T_('Couldn’t load audiobooks') : T_('Couldn’t load podcasts'), true); }
+    if (!this._mqEntry) { P[key] = []; P[key + 'At'] = Date.now(); this._renderPods(); return; }
+    if (tab === 'books') { await this._loadBooks(); return; }
+    try { P[key] = ((await this._ma('music/podcasts/library_items', { limit: 500, order_by: 'sort_name' })) || []).filter((x) => x && x.uri); }
+    catch (e) { P[key] = []; this._toast(T_('Couldn’t load podcasts'), true); }
     P[key + 'At'] = Date.now();
     this._renderPods();
+  }
+  /* The audiobooks, and which of them were started, last heard first. Reloaded quietly when the page is opened again. */
+  async _loadBooks() {
+    const P = this._pod;
+    if (P.booksBusy) return; P.booksBusy = true;
+    try {
+      const [all, going] = await Promise.all([
+        this._ma('music/audiobooks/library_items', { limit: 500, order_by: 'sort_name' }),
+        this._ma('music/in_progress_items', { limit: 100 }).catch(() => []), /* older Music Assistant: no order, the rest still works */
+      ]);
+      P.books = (all || []).filter((x) => x && x.uri);
+      P.going = (going || []).filter((x) => x && x.media_type === 'audiobook').map((x) => x.uri);
+    } catch (e) { if (!P.books) { P.books = []; this._toast(T_('Couldn’t load audiobooks'), true); } }
+    P.booksAt = Date.now(); P.booksBusy = false;
+    if (this._view === 'podcasts' && P.tab === 'books' && !P.show && !P.book) this._renderPods();
+  }
+  /* Seconds into a started audiobook; 0 if it wasn't started or is finished. */
+  _bookAt(it) {
+    const at = (+it.resume_position_ms || 0) / 1000, dur = +it.duration || 0;
+    return !it.fully_played && at > 10 && (!dur || at < dur - 15) ? at : 0;
+  }
+  _booksGoing() {
+    const P = this._pod, rank = (x) => { const i = (P.going || []).indexOf(x.uri); return i < 0 ? 1e6 : i; };
+    return (P.books || []).filter((x) => this._bookAt(x)).sort((a, b) => rank(a) - rank(b));
+  }
+  /* Authors and narrators come as plain names or as artists, depending on the source. */
+  _people(l) { return (l || []).map((x) => (typeof x === 'string' ? x : x && x.name)).filter(Boolean).join(', '); }
+  /* Audiobook page: cover, narrator and length, to go on listening or start over. */
+  async _openBook(uri, name) {
+    const P = this._pod, B = P.book = (P.books || []).find((x) => x.uri === uri) || { uri, name };
+    P.booksTop = this._$('.view').scrollTop; P.booksPage = window.scrollY;
+    this._renderView(); this._$('.view').scrollTop = 0;
+    if (this._$('.view').getBoundingClientRect().top < 0) this.scrollIntoView({ block: 'start' });
+    try {
+      const it = await this._ma('music/item_by_uri', { uri });
+      if (it && it.uri) Object.assign(B, { metadata: it.metadata || B.metadata, authors: it.authors || B.authors, narrators: it.narrators || B.narrators, publisher: it.publisher || B.publisher, duration: it.duration || B.duration, fully_played: it.fully_played, resume_position_ms: it.resume_position_ms });
+    } catch (e) { /* the list already has the main details */ }
+    if (this._view === 'podcasts' && P.book === B) this._renderPods();
+  }
+  _htmlBook(b) {
+    const img = this._imgOf(b), dur = +b.duration || 0, at = this._bookAt(b), who = this._people(b.authors), read = this._people(b.narrators);
+    const d = b.metadata && b.metadata.release_date, year = d ? new Date(d).getFullYear() : 0;
+    const len = [dur ? T_('Length: {0}', lenLabel(dur)) : '', b.fully_played ? T_('Played') : ''].filter(Boolean).join(' · ');
+    const src = [b.publisher, year || ''].filter(Boolean).join(' · ');
+    const btn = (a, icon, label, cls) => `<button class="pill ${cls}" data-a="${a}" data-uri="${esc(b.uri)}" data-n="${esc(b.name)}">${icon}<span>${label}</span></button>`;
+    return `<div class="libhead"><button class="pill sm" data-a="bookback">${I.back}<span>${T_('Audiobooks')}</span></button></div>
+      <section class="pshow book">
+        <span class="pimg" style="background:${gradFor(b.name)}">${I.book}${img ? `<img ${this._src(img, b.uri)} data-uri="${esc(b.uri)}" alt="">` : ''}</span>
+        <div class="ptxt"><h3>${esc(b.name)}</h3>${who ? `<span class="bauth">${esc(who)}</span>` : ''}
+          ${read ? `<span class="muted">${esc(T_('Read by {0}', read))}</span>` : ''}${len ? `<span class="muted">${esc(len)}</span>` : ''}${src ? `<span class="muted sm">${esc(src)}</span>` : ''}
+          ${at && dur ? `<div class="bprog"><span class="eprog"><i style="width:${Math.min(100, Math.round((at / dur) * 100))}%"></i></span><small>${esc(T_('{0} left', lenLabel(dur - at)))}</small></div>` : ''}
+          <div class="row wrap">${btn('bookplay', I.play, at ? T_('Continue listening') : T_('Play audiobook'), 'green')}${at ? btn('bookover', I.restart, T_('Start from the beginning'), '') : ''}</div></div>
+      </section>`;
+  }
+  /* Music Assistant picks up a book where it was left by itself; starting over has to be asked for. */
+  async _bookOver(uri, name) {
+    const P = this._player, b = this._pod.book || {}, at = this._bookAt(b);
+    if (!await this._askChoice(T_('Start from the beginning?'), [['over', T_('Start from the beginning'), 'green']], T_('You’re {0} into this audiobook. Music Assistant won’t remember that spot any more.', lenLabel(at)))) return;
+    this._pod.booksAt = 0;
+    this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
+    try {
+      if (!(this._entToPid && this._entToPid[P])) await this._loadPlayers();
+      const d = { queue_id: this._entToPid[P], media: [uri], option: 'replace' };
+      await this._prep(P);
+      try { await this._ma('player_queues/play_media', Object.assign({ start_position: 0 }, d)); }
+      catch (e) { await this._ma('player_queues/play_media', Object.assign({ start_from_beginning: true }, d)); } /* before start_position existed */
+      this._toast(T_('Playing {0}', name));
+    } catch (e) { this._problem(e, 'audiobook'); }
   }
   async _openShow(id, prov, name) {
     const P = this._pod;
@@ -3125,15 +3196,16 @@ class MAEasyPlayerCard extends HTMLElement {
   _renderPods() {
     if (this._view !== 'podcasts') return;
     const el = this._$('.view'), top = el.scrollTop;
-    el.innerHTML = this._htmlPodcasts(); el.scrollTop = top;
+    el.innerHTML = this._htmlPodcasts(); this._azFit(); el.scrollTop = top; this._azMark();
   }
-  _ptile(it, book) {
-    const img = this._imgOf(it) || this._podArt(it.name), dur = +it.duration || 0, res = (+it.resume_position_ms || 0) / 1000;
-    const pct = book && dur && res && !it.fully_played ? Math.min(100, Math.round((res / dur) * 100)) : 0;
-    const sub = book ? ((it.authors || []).map((x) => x && x.name).filter(Boolean).join(', ') || it.publisher || '') : (it.publisher || '');
+  /* left: show how much is left instead of the author. */
+  _ptile(it, book, left) {
+    const img = this._imgOf(it) || (book ? '' : this._podArt(it.name)), dur = +it.duration || 0, res = book ? this._bookAt(it) : 0;
+    const pct = dur && res ? Math.min(100, Math.round((res / dur) * 100)) : 0;
+    const sub = (left && dur && res && T_('{0} left', lenLabel(dur - res))) || (book && this._people(it.authors)) || it.publisher || '';
     const data = book ? `data-a="playitem" data-uri="${esc(it.uri)}" data-t="audiobook" data-n="${esc(it.name)}"` : `data-a="podopen" data-id="${esc(it.item_id)}" data-p="${esc(it.provider || 'library')}" data-n="${esc(it.name)}"`;
     return `<button class="tile" ${data}>
-      <span class="img" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" src="${esc(img)}" alt=""${book ? '' : ` data-pod="${esc(it.name)}"`}>` : `<span class="ticon">${book ? I.book : I.podcast}</span>`}${book ? `<span class="tplay">${I.play}</span>` : ''}${pct ? `<span class="tprog"><i style="width:${pct}%"></i></span>` : ''}</span>
+      <span class="img" style="background:${gradFor(it.name)}">${img ? `<img loading="lazy" ${book ? this._src(img, it.uri) : `src="${esc(img)}" data-pod="${esc(it.name)}"`} alt="">` : `<span class="ticon">${book ? I.book : I.podcast}</span>`}${book ? `<span class="tplay" data-a="tileplay" role="button" aria-label="${esc(T_('Play {0}', it.name))}">${I.play}</span>` : ''}${pct ? `<span class="tprog"><i style="width:${pct}%"></i></span>` : ''}</span>
       <span class="tname">${esc(it.name)}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</button>`;
   }
   _htmlPodcasts() {
@@ -3162,15 +3234,20 @@ class MAEasyPlayerCard extends HTMLElement {
         </section>
         <span class="sec">${T_('Episodes · newest first · tap to play')}</span>${rows}`;
     }
+    if (P.book) return this._htmlBook(P.book);
     const tab = P.tab === 'books' && this._bookCount ? 'books' : 'podcasts';
     const items = tab === 'books' ? P.books : P.shows;
-    if (!items) this._loadPods(tab);
+    if (!items || (tab === 'books' && Date.now() - (P.booksAt || 0) > 60000)) this._loadPods(tab, true);
     const tabs = this._bookCount && this._podCount !== 0
       ? `<div class="row"><button class="pill sm ${tab === 'podcasts' ? 'sel' : ''}" data-a="podtab" data-s="podcasts">${I.podcast}<span>${T_('Podcasts')}</span></button><button class="pill sm ${tab === 'books' ? 'sel' : ''}" data-a="podtab" data-s="books">${I.book}<span>${T_('Audiobooks')}</span></button></div>` : '';
-    const head = `<div class="libhead"><span class="sec">${tab === 'books' ? T_('Audiobooks · tap to play or pick up where you stopped') : T_('Your podcasts · tap a show for its episodes')}</span>${tabs}</div>`;
+    const head = `<div class="libhead"><span class="sec">${tab === 'books' ? T_('Your audiobooks · tap one to open it') : T_('Your podcasts · tap a show for its episodes')}</span>${tabs}</div>`;
     if (!items) return head + '<div class="loading">' + T_('Loading…') + '</div>';
     if (!items.length) return head + `<p class="muted">${tab === 'books' ? T_('No audiobooks in Music Assistant yet.') : T_('No podcasts yet. Add shows in Music Assistant, or find them with Search.')}</p>`;
-    return head + `<div class="grid">${items.map((it) => this._ptile(it, tab === 'books')).join('')}</div>`;
+    const grid = `<div class="grid">${items.map((it) => this._ptile(it, tab === 'books')).join('')}</div>`;
+    if (tab !== 'books') return head + grid;
+    const going = this._booksGoing().slice(0, 6);
+    return head + (going.length ? `<h3 class="sec">${T_('Continue listening')}</h3><div class="grid">${going.map((it) => this._ptile(it, true, true)).join('')}</div><h3 class="sec">${T_('All audiobooks')}</h3>` : '') +
+      (this._azOn('podcasts') ? `<div class="azwrap">${grid}${this._htmlAz('podcasts')}</div>` : grid);
   }
   _playEp(uri, name) {
     const P = this._player;
@@ -3420,7 +3497,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'view':
         this._setFs(false); this._view = b.dataset.v; this._focusSearch = this._view === 'search';
         if (this._view === 'discover' && this._disc) this._disc.genre = null;
-        if (this._view === 'podcasts') this._pod.show = null;
+        if (this._view === 'podcasts') this._pod.show = this._pod.book = null;
         if (this._view === 'speakers' && (!this._playersAt || Date.now() - this._playersAt > 30000)) this._loadPlayers().then(() => { if (this._view === 'speakers') this._renderView(); });
         this._renderAll(); if (this._view === 'now') this._loadQueue();
         break;
@@ -3540,6 +3617,7 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'playitem': {
+        if (b.dataset.t === 'audiobook' && this._view === 'podcasts') { this._openBook(b.dataset.uri, b.dataset.n); break; }
         if (b.dataset.t === 'artist' && this._config.artist_tap !== 'play') { this._openArtist(b.dataset.uri, b.dataset.n, this._imgUrl(b)); break; }
         if ((b.dataset.t === 'album' && this._albumTapOn()) || (b.dataset.t === 'playlist' && this._config.playlist_tap !== 'play')) { const sb = b.querySelector('.tsub'); this._openAlbum(b.dataset.uri, b.dataset.n, this._imgUrl(b), sb ? sb.textContent : ''); break; }
         if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
@@ -3561,6 +3639,11 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'podtab': this._pod.tab = b.dataset.s; this._renderPods(); break;
       case 'podopen': this._openShow(b.dataset.id, b.dataset.p || 'library', b.dataset.n); break;
       case 'podback': this._pod.show = null; this._renderPods(); this._$('.view').scrollTop = 0; break;
+      case 'bookback': { const pd = this._pod; pd.book = null; this._renderPods(); this._$('.view').scrollTop = pd.booksTop || 0; if (pd.booksPage && this._$('.view').classList.contains('page')) window.scrollTo(0, pd.booksPage); break; }
+      case 'bookplay': case 'bookover':
+        if (!P) { this._toast(T_('Choose a speaker first'), true); this._view = 'speakers'; this._renderAll(); break; }
+        if (a === 'bookover') { this._bookOver(b.dataset.uri, b.dataset.n); break; }
+        this._playItem(b.dataset.uri, 'audiobook', b.dataset.n); this._pod.booksAt = 0; this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500); break;
       case 'epplay': this._playEp(b.dataset.uri, b.dataset.n); break;
       case 'epmore': this._pod.epN = (this._pod.epN || 60) + 100; this._renderPods(); break;
       case 'recent': { const q = b.dataset.q; this._search.q = q; const inp = this.shadowRoot.getElementById('maep-q'); if (inp) inp.value = q; this._runSearch(); break; }
@@ -3765,8 +3848,8 @@ img.broken{display:none}
 .tplay{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;background:rgba(10,12,22,.6);color:#fff;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s}
 .tplay svg{width:20px;height:20px}
 .tile:hover .tplay{opacity:1}
-.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.78);color:#fff;border:1px solid rgba(255,255,255,.13);box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.tile[data-t="album"] .tplay svg,.tile[data-t="playlist"] .tplay svg,.tile[data-t="artist"] .tplay svg{width:22px;height:22px;margin-left:2px}
+.tile[data-t="album"] .tplay,.tile[data-t="playlist"] .tplay,.tile[data-t="artist"] .tplay,.tile[data-t="audiobook"] .tplay{opacity:1;width:48px;height:48px;background:rgba(10,12,22,.78);color:#fff;border:1px solid rgba(255,255,255,.13);box-shadow:0 4px 14px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tile[data-t="album"] .tplay svg,.tile[data-t="playlist"] .tplay svg,.tile[data-t="artist"] .tplay svg,.tile[data-t="audiobook"] .tplay svg{width:22px;height:22px;margin-left:2px}
 /* round artist pictures: the picture itself is clipped round, so the play button can sit in the corner on top */
 .img.round:has(.tplay[data-a]){overflow:visible}.img.round:has(.tplay[data-a]) img{border-radius:50%}
 .tile[data-t="artist"] .img.round .tplay{right:2px;bottom:2px;z-index:1}
@@ -4028,6 +4111,7 @@ img.broken{display:none}
 .ticon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.82)}
 .ticon svg{width:42%;height:42%}
 .tprog{position:absolute;left:10px;right:10px;bottom:10px;height:5px;border-radius:9px;background:rgba(0,0,0,.5);overflow:hidden}
+.tile[data-t="audiobook"] .tprog{right:66px}
 .tprog i,.eprog i{display:block;height:100%;background:var(--g)}
 .pwr{flex:none;width:44px;height:44px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:var(--mut);display:flex;align-items:center;justify-content:center}
 .pwr svg{width:20px;height:20px}
@@ -4039,6 +4123,7 @@ img.broken{display:none}
 .ptxt{display:flex;flex-direction:column;gap:10px;min-width:0}
 .ptxt h3{margin:0;font-size:30px;font-weight:600;line-height:1.1}
 .ptxt .muted{margin:0}
+.pshow.book .pimg{width:220px;height:220px}.bauth{font-size:19px;font-weight:600}.bprog{display:flex;align-items:center;gap:12px}.bprog .eprog{flex:0 1 280px;min-width:0;margin:0;height:6px}.bprog small{font-size:14px;color:var(--mut);white-space:nowrap}.pshow.book .row{margin-top:6px}.pshow.book .ptxt{flex:1;width:100%}
 .eps{display:flex;flex-direction:column;gap:8px}
 .erow{display:flex;align-items:center;gap:14px;width:100%;min-height:66px;padding:8px 12px;border-radius:18px;border:none;background:rgba(255,255,255,.05);text-align:left}
 .erow .qtxt{flex:1}
@@ -4060,6 +4145,7 @@ img.broken{display:none}
 .favbtn{width:44px;height:44px;margin-top:0}.favbtn svg{width:22px;height:22px}
 .pshow{flex-direction:column;align-items:flex-start;padding:14px;gap:14px}
 .pimg{width:120px;height:120px}
+.pshow.book .pimg{width:180px;height:180px}
 .ptxt h3{font-size:22px}
 .lyrbox.tr .ll{font-size:18px}
 .pwr{width:40px;height:40px}
@@ -4498,7 +4584,9 @@ const MAEP_STRINGS = {
     'Loading episodes…': 'Lade Folgen …', 'Couldn’t load the episodes: {0}': 'Folgen konnten nicht geladen werden: {0}', 'No episodes yet.': 'Noch keine Folgen.',
     'Continuing at {0}': 'Weiter bei {0}', 'Played': 'Gehört', '{0} left': 'noch {0}', 'Show more episodes ({0} more)': 'Mehr Folgen zeigen ({0} weitere)', 'Play the latest episode': 'Neueste Folge abspielen',
     'Episodes · newest first · tap to play': 'Folgen · neueste zuerst · antippen zum Abspielen', 'Audiobooks': 'Hörbücher',
-    'Audiobooks · tap to play or pick up where you stopped': 'Hörbücher · antippen zum Abspielen oder Weiterhören', 'Your podcasts · tap a show for its episodes': 'Deine Podcasts · Sendung antippen für die Folgen',
+    'Your audiobooks · tap one to open it': 'Deine Hörbücher · Buch antippen zum Öffnen', 'Continue listening': 'Weiterhören', 'All audiobooks': 'Alle Hörbücher',
+    'Read by {0}': 'Gelesen von {0}', 'Length: {0}': 'Länge: {0}', 'Play audiobook': 'Hörbuch abspielen', 'Start from the beginning': 'Von vorn beginnen', 'Start from the beginning?': 'Von vorn beginnen?',
+    'You’re {0} into this audiobook. Music Assistant won’t remember that spot any more.': 'Du hast schon {0} gehört. Diese Stelle merkt sich Music Assistant dann nicht mehr.', 'Your podcasts · tap a show for its episodes': 'Deine Podcasts · Sendung antippen für die Folgen',
     'No audiobooks in Music Assistant yet.': 'Noch keine Hörbücher in Music Assistant.', 'No podcasts yet. Add shows in Music Assistant, or find them with Search.': 'Noch keine Podcasts. Füge Sendungen in Music Assistant hinzu oder finde sie über die Suche.',
     'Finding the transcript…': 'Suche Transkript …', 'Couldn’t load the transcript': 'Transkript konnte nicht geladen werden', 'No transcript for this episode': 'Kein Transkript für diese Folge',
     // sleep timer

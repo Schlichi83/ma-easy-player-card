@@ -224,8 +224,8 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - **Discover:** genre tiles (tap for albums, or the shuffle icon to play the genre) and Music Assistant's suggestion rows, scrolling sideways
 - Playlists, Artists, Albums and Radio from your Music Assistant library
 - Sort A–Z, Recently played or Most played, or show only your **Favorites**
-- **Letter bar** on Artists and Albums: tap a letter, or slide along the bar, to jump there
-- **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some
+- **Letter bar** on Artists, Albums and Audiobooks: tap a letter, or slide along the bar, to jump there
+- **Podcasts:** your shows and their episodes (newest first, with time left on ones you started), plus an **Audiobooks** tab when you have some. The ones you started are at the top with the time left; tap a book for its page (cover, narrator, length) to **Continue listening** or **Start from the beginning**, or tap its play button to play it right away
 - Search across your library and providers, with filters; your library comes first, close matches catch typos, and recent searches are one tap away. Songs have **Play next** and **+** to add to the end of the queue
 
 **Speakers and grouping**
@@ -462,7 +462,7 @@ Other things to know:
 - **Sleep timer** follows the speaker you set it on. For a group, set it on the group. The minutes shown are checked with Music Assistant about once a minute, so a timer set from another app can take a minute to show.
 - **Favorites** are Music Assistant's. A song playing from a streaming service is marked on that service's copy, so it can take a moment to show under Favorites on the library pages.
 - **Transcripts** only show for episodes whose show publishes one. Many shows don't.
-- **Episodes and audiobooks** pick up where you stopped because Music Assistant remembers the spot. The time left shown on the Podcasts page is as of when the page loaded.
+- **Episodes and audiobooks** pick up where you stopped because Music Assistant remembers the spot. The time left shown on the Podcasts page is as of when the page loaded. A book you started in the service's own app may only show its progress here after you've played it through Music Assistant.
 - **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---
