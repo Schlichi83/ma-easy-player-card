@@ -48,7 +48,7 @@ A big one again, with a lot of it from @Schlichi83. Thank you!
 - **The menu stays in view.** On phones the menu row stays at the top while you scroll, and tapping a menu button takes you to the top of that page. On dashboards that let the card grow, long lists now scroll inside the card.
 - **Back keeps your place.** Going back from an artist or album page returns to the same spot in the list.
 - **TV and wall views (`display_only`):** the album art is back to its full size (it had shrunk since 2.12.1), and the song title and progress bar sit at the bottom beside it.
-- **Long song titles** get the full width on Now Playing; the heart and add-to-playlist buttons moved to the artist's line.
+- **Long song titles** get the full width on Now Playing, and one that doesn't fit on two lines scrolls by slowly; the heart and add-to-playlist buttons moved to the artist's line.
 - **Fix: one-tap groups can be deleted on wall tablets.** Long-press a saved group; the question now shows inside the card, because kiosk browsers don't always show the browser's own box.
 - **Also:** a clear notice when Music Assistant can't be reached, and square playlist tiles (`playlist_tiles: square`). Thanks to @Schlichi83 (#18).
 

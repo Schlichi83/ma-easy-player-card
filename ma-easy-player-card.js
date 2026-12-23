@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test8';
+const CCM_VERSION = '2.14.0-test9';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1526,6 +1526,28 @@ class MAEasyPlayerCard extends HTMLElement {
     clearTimeout(this._midT);
     if (first) apply(); else this._midT = setTimeout(apply, 250);
   }
+  /* A title that doesn't fit on two lines becomes one line that slowly scrolls: still for 2 seconds, then it glides
+     by and starts over. Titles that fit never move. */
+  _titleFit() {
+    const el = this.shadowRoot.querySelector('.titles .title'); if (!el || this._view !== 'now') return;
+    const w = el.clientWidth, key = el.dataset.full || el.textContent; if (!w) return;
+    const fs = getComputedStyle(el).fontSize, sig = [w, fs, key].join('|');
+    if (el._fit === sig) return;
+    if (el.dataset.full) { el.textContent = el.dataset.full; delete el.dataset.full; el.classList.remove('mq'); }
+    el._fit = sig;
+    if (document.fonts && document.fonts.status === 'loading' && !el._fw) { el._fw = true; document.fonts.ready.then(() => { el._fit = ''; this._titleFit(); }); }
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(fs) * 1.05;
+    el.classList.add('free'); const lines = Math.round(el.scrollHeight / lh); el.classList.remove('free');
+    if (lines <= 2 || !el.animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    el.dataset.full = key; el.classList.add('mq'); el.setAttribute('aria-label', key);
+    el.innerHTML = `<span class="mqrun" aria-hidden="true"><span>${esc(key)}</span><span>${esc(key)}</span></span>`;
+    const run = el.firstElementChild, dist = run.children[1].offsetLeft - run.children[0].offsetLeft; if (dist <= 0) return;
+    const ms = 2000 + (dist / 40) * 1000;
+    const an = run.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(0)', offset: 2000 / ms }, { transform: `translateX(${-dist}px)` }], { duration: ms, iterations: Infinity });
+    /* The page is redrawn when the volume or anything else changes: carry on from the same place. */
+    if (!this._mqAt || this._mqAt.key !== key) this._mqAt = { key, at: performance.now() };
+    an.currentTime = performance.now() - this._mqAt.at;
+  }
   /* On a short screen the open speaker list can push the song title up under the Lyrics / Up next buttons:
    * shorten the list (it scrolls) until the title clears them. */
   _gvFit() {
@@ -1554,7 +1576,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   /* End the progress and volume bars just left of the "Stop all music" button. */
   _alignEnds() {
-    this._midFit();
+    this._midFit(); this._titleFit();
     const sa = this.shadowRoot.querySelector('[data-a="stopall"]'), inf = this.shadowRoot.querySelector('.info');
     if (!sa || !inf) return;
     const ir = inf.getBoundingClientRect(), d = Math.round(ir.right - sa.getBoundingClientRect().left + 12);
@@ -1570,7 +1592,7 @@ class MAEasyPlayerCard extends HTMLElement {
     el.classList.toggle('scroll', v !== 'now'); this._$('.main').classList.toggle('isnow', v === 'now');
     /* Phones: the menu stays in view on every page but Now Playing. */
     this._$('.wrap').classList.toggle('pin', v !== 'now'); this.style.setProperty('--maep-hdr', Math.round(this._hdrBottom()) + 'px');
-    if (v === 'now') { el.innerHTML = this._htmlNow(); requestAnimationFrame(() => { this._gvFit(); this._artFit(); }); }
+    if (v === 'now') { el.innerHTML = this._htmlNow(); this._titleFit(); requestAnimationFrame(() => { this._titleFit(); this._gvFit(); this._artFit(); }); }
     else if (v === 'speakers') el.innerHTML = this._htmlSpeakers();
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'podcasts') el.innerHTML = this._htmlPodcasts();
@@ -4405,6 +4427,9 @@ img.broken{display:none}
 :host(:not(.display)) .titles{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:6px}
 :host(:not(.display)) .titles>*{grid-column:1/-1}:host(:not(.display)) .titles .ttl{display:contents}
 :host(:not(.display)) .titles .title{grid-column:1/-1;order:1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.titles .title.free{display:block!important;overflow:visible}
+.titles .title.mq{display:block!important;overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.mqrun{display:inline-flex;gap:48px;will-change:transform}.mqrun>span{flex:none}
 :host(:not(.display)) .titles .artist{grid-column:1;order:2}:host(:not(.display)) .titles .ttlbtns{grid-column:2;order:3}:host(:not(.display)) .titles .nowcol{order:4}
 .titles .ttlbtns .favbtn{margin-top:0}
 @container maep (max-width:1100px){.titles .ttlbtns{gap:8px}.titles .ttlbtns .favbtn{width:46px;height:46px}.titles .ttlbtns .favbtn svg{width:24px;height:24px}}
