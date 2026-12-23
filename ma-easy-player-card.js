@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test5';
+const CCM_VERSION = '2.14.0-test6';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -2231,7 +2231,7 @@ class MAEasyPlayerCard extends HTMLElement {
     return `<section class="groupbox">
         <div class="ghead"><div><span class="kicker">${T_(leaderPlaying ? 'Playing on' : 'Selected')}</span><div class="gsum">${summary.length ? (summary.length > 1 ? T_('{0} speakers', summary.length) + ' · ' : '') + esc(summary.join(', ')) : T_('No speaker selected')}</div></div>
           <div class="row">${added.length ? `<button class="pill sm" data-a="savepreset">${T_('Save as one-tap group')}</button><button class="pill sm" data-a="ungroup">${T_('Ungroup all')}</button>` : ''}</div></div>
-        ${presets.length ? `<div class="row wrap"><span class="muted sm">${T_('One-tap groups:')}</span>${presets.map((p, i) => `<button class="pill cyan" data-a="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="muted sm">' + T_('Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.') + '</div>'}
+        ${presets.length ? `<div class="row wrap"><span class="muted sm">${T_('One-tap groups:')}</span>${presets.map((p, i) => `<button class="pill cyan" data-a="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>${presets.length > (this._config.presets || []).length ? `<div class="muted sm">${T_('Long-press a saved group to delete it.')}</div>` : ''}` : '<div class="muted sm">' + T_('Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.') + '</div>'}
       </section>
       ${this._htmlThisDevice()}
       <span class="sec">${esc(T_('Tap a speaker to control it · Add to group it with {0}', leader ? this._name(leader) : T_('the current speaker')))}</span>
@@ -3749,11 +3749,20 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!b) return;
     clearTimeout(this._pressT);
     this._pressT = setTimeout(() => {
+      /* Swallow only the click that ends this press (see the tile menu above). */
       this._suppressClick = true;
+      const end = () => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); setTimeout(() => { this._suppressClick = false; }, 80); };
+      window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
       const i = +b.dataset.i, cfgN = (this._config.presets || []).length;
       if (i < cfgN) { this._toast(T_('That group is set in the card config')); return; }
       const saved = lsGet('maep.presets', []); const p = saved[i - cfgN];
-      if (p && confirm(T_('Delete the one-tap group “{0}”?', p.name))) { saved.splice(i - cfgN, 1); lsSet('maep.presets', saved); this._renderView(); }
+      /* Asked inside the card: kiosk browsers on wall tablets often don't show the browser's own confirm box. */
+      if (p) this._askChoice(T_('Delete the one-tap group “{0}”?', p.name), [['del', T_('Delete'), 'red']]).then((v) => {
+        if (v !== 'del') return;
+        const l = lsGet('maep.presets', []), k = l.findIndex((x, j) => j >= i - cfgN && JSON.stringify(x) === JSON.stringify(p));
+        if (k >= 0) { l.splice(k, 1); lsSet('maep.presets', l); }
+        if (this._view === 'speakers') this._renderView();
+      });
     }, 650);
   }
 
@@ -3944,7 +3953,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'savepreset': {
         const added = this._addedMembers(P); if (!added.length) break;
         this._askName(T_('Name this group (e.g. "Downstairs")'), '').then((name) => {
-          if (name) { const saved = lsGet('maep.presets', []); saved.push({ name, leader: P, members: added }); lsSet('maep.presets', saved); this._renderView(); this._toast(T_('Saved “{0}”', name)); }
+          if (name) { const saved = lsGet('maep.presets', []).filter((x) => x.name !== name); saved.push({ name, leader: P, members: added }); /* the same name again replaces the old one */ lsSet('maep.presets', saved); this._renderView(); this._toast(T_('Saved “{0}”', name)); }
         });
         break;
       }
@@ -4981,6 +4990,7 @@ const MAEP_STRINGS = {
     'While a radio station plays a song with its own cover, the station logo shows as a small badge on it.': 'Spielt ein Radiosender einen Song mit eigenem Cover, erscheint das Senderlogo als kleines Abzeichen darauf.',
     'Artist': 'Künstler', 'Play {0}': '{0} abspielen', 'Tapping an artist': 'Tippen auf einen Künstler', 'Show their albums': 'Alben zeigen', 'Play the artist': 'Künstler abspielen',
     'Show their albums (good for audio drama series), or start playing the artist right away.': 'Alben zeigen (praktisch für Hörspielreihen) oder den Künstler gleich abspielen.',
+    'Long-press a saved group to delete it.': 'Eine gespeicherte Gruppe lange drücken, um sie zu löschen.', 'Delete': 'Löschen',
     'Jump through the list': 'Durch die Liste springen', 'Couldn’t jump there, try again': 'Sprung nicht möglich, bitte noch einmal versuchen',
     'Long lists: move through them with': 'Lange Listen: blättern mit', 'On long A–Z lists of artists, albums, playlists, stations and audiobooks.': 'In langen A–Z-Listen von Künstlern, Alben, Playlists, Sendern und Hörbüchern.',
     'Show as a list': 'Als Liste zeigen', 'Show as tiles': 'Als Kacheln zeigen', 'Library pages start as': 'Bibliothek anfangs als', 'Tiles': 'Kacheln', 'A list': 'Liste',
