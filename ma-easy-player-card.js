@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test10';
+const CCM_VERSION = '2.14.0';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1405,7 +1405,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (col && (to === 0 || from === 0)) { this._do(this._colDo(P, (qid) => this._colSet(P, qid, q.map((x) => x.media_content_id)))); return; }
     const s = this._st(this._queueEnt || this._player), qid = col ? this._colQid(P) : (s && s.attributes.active_queue) || this._qQid;
     this._do(this._ma('player_queues/move_item', { queue_id: qid, queue_item_id: id, pos_shift: to === 0 ? 0 : to - from }).finally(() => {
-      clearTimeout(this._qMoveT); this._qMoveT = setTimeout(() => this._loadQueue(), 900);
+      clearTimeout(this._qMoveT); this._qMoveT = setTimeout(() => this._loadQueue(true), 900);
     }));
   }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
@@ -2766,7 +2766,28 @@ class MAEasyPlayerCard extends HTMLElement {
     this._renderTray();
   }
 
-  async _loadQueue() {
+  /* Does mass_queue's list still match the queue? The song playing must be in it, followed by the one Music Assistant plays next. */
+  _qStale(list, q) {
+    const id = (x) => (x && x.queue_item_id) || '', cur = id(q.current_item), next = id(q.next_item);
+    if (!cur) return false;
+    const i = list.findIndex((x) => x.queue_item_id === cur);
+    return i < 0 || (!!next && id(list[i + 1]) !== next);
+  }
+  /* A tap on a song in Up next. If the list changed in the meantime, read it again and play the same song from the new one. */
+  async _qPlay(P, id) {
+    const play = (x) => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: x });
+    const it = this._queue.find((x) => x.queue_item_id === id);
+    await this._prep(P);
+    try { return await play(id); } catch (e) {
+      if (P !== this._player || !it) throw e;
+      await this._loadQueue(true);
+      const now = P === this._player && this._queue.find((x) => x.queue_item_id !== id && x.media_content_id && x.media_content_id === it.media_content_id);
+      if (!now) throw e;
+      return play(now.queue_item_id);
+    }
+  }
+  async _loadQueue(fresh) {
+    const P = this._player;
     if (!this._mqEntry || !this._player) { this._queue = []; this._colP = null; this._renderTray(); return; }
     const s = this._st(this._player);
     if (this._mayCollect(this._player)) { await this._loadCollected(this._player); return; }
@@ -2792,10 +2813,19 @@ class MAEasyPlayerCard extends HTMLElement {
           .sort((x, y) => (H[y].attributes.mass_player_type === 'group') - (H[x].attributes.mass_player_type === 'group'))[0];
         if (owner && mine) { list = await get(owner); if (list.length) this._queueEnt = owner; if (list.length) console.info('MA Easy Player: showing the queue of', owner, 'for', this._player); }
       }
-      this._loadQState(s.attributes.active_queue);
       const cur = s.attributes.media_content_id;
       const idx = list.findIndex((it) => it.media_content_id === cur);
-      this._queue = idx >= 0 ? list.slice(idx + 1) : list;
+      let up = idx >= 0 ? list.slice(idx + 1) : list;
+      /* mass_queue only reads a queue again when its number of songs changes. After a reorder, a shuffle or the same playlist
+         started again it still answers with the old list, whose songs Music Assistant no longer knows. Compare, and read it directly if so. */
+      let q = null;
+      if (aq) { try { q = await this._ma('player_queues/get', { queue_id: aq }); } catch (e) { /* keep mass_queue's list */ } }
+      if (q) {
+        this._loadQState(aq, q);
+        if (fresh || this._qStale(list, q)) { try { up = await this._rawQueue(aq, q); } catch (e) { console.warn('MA Easy Player: could not read the queue from Music Assistant directly.', e); } }
+      }
+      if (P !== this._player) return;
+      this._queue = up;
       this._queueErr = null;
     } catch (e) {
       /* mass_queue can reject a whole queue over one odd field (seen with Tidal: "expected bool at 'favorite'").
@@ -2879,12 +2909,12 @@ class MAEasyPlayerCard extends HTMLElement {
     return { queue_item_id: it.queue_item_id, media_title: m.name || it.name || '', media_artist: artists,
       media_image: this._imgOf(it) || this._imgOf(m), media_content_id: m.uri || '' };
   }
-  async _rawQueue(qid) {
+  async _rawQueue(qid, known) {
     if (!qid) throw new Error('no active queue for this speaker');
-    const q = await this._ma('player_queues/get', { queue_id: qid });
+    const q = known || await this._ma('player_queues/get', { queue_id: qid });
     if (!q) throw new Error('queue ' + qid + ' not found');
     const start = (q.current_index == null ? -1 : q.current_index) + 1;
-    const items = (await this._ma('player_queues/items', { queue_id: qid, limit: 50, offset: start })) || [];
+    const items = (await this._ma('player_queues/items', { queue_id: qid, limit: 100, offset: start })) || [];
     return items.map((it) => this._qItem(it));
   }
 
@@ -3189,10 +3219,10 @@ class MAEasyPlayerCard extends HTMLElement {
 
   /* ---------------- Up next settings (Smart fades, Autoplay) ---------------- */
   _qsShow() { return this._config.queue_settings !== false && !!this._mqEntry && !this._config.display_only && !!this._qState; }
-  async _loadQState(qid) {
+  async _loadQState(qid, known) {
     if (!qid || !this._mqEntry || this._config.queue_settings === false) return;
     try {
-      const q = await this._ma('player_queues/get', { queue_id: qid });
+      const q = known || await this._ma('player_queues/get', { queue_id: qid });
       if (!q) return;
       this._qQid = qid;
       const st = { crossfade: !!q.crossfade_enabled, autoplay: !!(q.autoplay_enabled || q.dont_stop_the_music_enabled) };
@@ -3720,6 +3750,16 @@ class MAEasyPlayerCard extends HTMLElement {
     /* The whole queue, including songs that already played. */
     let list = [];
     try { const r = await this._svc('mass_queue', 'get_queue_items', { entity: P, limit_before: 500, limit_after: 500 }, null, true); list = (r && r[P]) || []; } catch (e) { /* fall back to Up next */ }
+    const aq = st && st.attributes.active_queue;
+    if (aq) {
+      try {
+        const q = await this._ma('player_queues/get', { queue_id: aq });
+        if (q && this._qStale(list, q)) {
+          const raw = await this._ma('player_queues/items', { queue_id: aq, limit: 500, offset: Math.max(0, (q.current_index || 0) - 250) });
+          if (raw && raw.length) list = raw.map((it) => this._qItem(it));
+        }
+      } catch (e) { /* keep mass_queue's list */ }
+    }
     const ci = list.findIndex((it) => it.media_content_id === curId);
     let picked;
     if (ci < 0) { await this._loadQueue(); picked = [curId].concat(this._queue.map((it) => it.media_content_id)); mf = null; }
@@ -3911,7 +3951,7 @@ class MAEasyPlayerCard extends HTMLElement {
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._qOpen = null; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
       case 'clearq': if (P && this._mqEntry) this._do(this._clearQueue(), T_('Queue cleared')); break;
-      case 'qplay': this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })).catch((err) => this._problem(err, 'track')); break;
+      case 'qplay': this._qPlay(P, b.dataset.id).catch((err) => this._problem(err, 'track')); break;
       case 'qdel': this._qRemove(b.dataset.id); break;
       case 'macheck': this._maCheck().then(() => { if (this._maDown) this._toast(T_('Still not reachable'), true); }); break;
       case 'pladd': this._plAdd(); break;

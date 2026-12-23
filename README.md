@@ -49,6 +49,7 @@ A big one again, with a lot of it from @Schlichi83. Thank you!
 - **Back keeps your place.** Going back from an artist or album page returns to the same spot in the list.
 - **TV and wall views (`display_only`):** the album art is back to its full size (it had shrunk since 2.12.1), and the song title and progress bar sit at the bottom beside it.
 - **Long song titles** get the full width on Now Playing, and one that doesn't fit on two lines scrolls by slowly; the heart and add-to-playlist buttons moved to the artist's line.
+- **Fix: Up next could show an old list.** After starting the same playlist again, a shuffle or a move, tapping a song could answer "Couldn't play that". The card now checks the list against Music Assistant and reads it again when it's out of date.
 - **Fix: one-tap groups can be deleted on wall tablets.** Long-press a saved group; the question now shows inside the card, because kiosk browsers don't always show the browser's own box.
 - **Also:** a clear notice when Music Assistant can't be reached, and square playlist tiles (`playlist_tiles: square`). Thanks to @Schlichi83 (#18).
 
@@ -298,7 +299,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.13.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.14.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
