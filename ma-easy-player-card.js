@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.14.0-test7';
+const CCM_VERSION = '2.14.0-test8';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -61,6 +61,7 @@ const I = {
   playnext: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 11h10M4 16h6"/><path d="M15 14l5 3-5 3z" fill="currentColor"/></svg>',
   rows: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="5" height="5" rx="1.2"/><rect x="3.5" y="14.5" width="5" height="5" rx="1.2"/><path d="M12.5 7h8M12.5 17h8"/></svg>',
   tiles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>',
+  listadd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h12M3.5 11.5h12M3.5 16.5h7M17.5 13.5v7M14 17h7"/></svg>',
   grip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 8.5h14M5 15.5h14"/></svg>',
   bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>',
   offline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M8.6 15.4a5 5 0 0 1 6.8 0M5.2 12a10 10 0 0 1 4.6-2.6M14.4 9.5a10 10 0 0 1 4.4 2.5M2 8.6A15 15 0 0 1 6 6M10.5 4.6A15 15 0 0 1 22 8.6M12 19h.01"/></svg>',
@@ -1843,7 +1844,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const heart = active && uri && !kind && this._favShow() && typeof it.fav === 'boolean'
       ? `<button class="favbtn ${it.fav ? 'on' : ''}" data-a="fav" aria-pressed="${it.fav}" aria-label="${it.fav ? T_('Remove from favorites') : T_('Add to favorites')}" title="${it.fav ? T_('Favorite') : T_('Add to favorites')}">${it.fav ? I.heartOn : I.heart}</button>` : '';
     const plus = active && uri && !kind && !live && this._plShow() && it.type === 'track'
-      ? `<button class="favbtn plbtn" data-a="pladd" aria-label="${T_('Add to a playlist')}" title="${T_('Add to a playlist')}">${I.plus}</button>` : '';
+      ? `<button class="favbtn plbtn" data-a="pladd" aria-label="${T_('Add to a playlist')}" title="${T_('Add to a playlist')}">${I.listadd}</button>` : '';
     /* Radio: the station's logo as a small badge on the song's cover (not when the cover already is the logo). */
     const shown = String(a.entity_picture || '') + ' ' + String(pic || '');
     const stImg = live && pic && it.img && m.artist && !(location.protocol === 'https:' && /^http:/i.test(it.img))
@@ -4400,6 +4401,13 @@ img.broken{display:none}
 .askitem{display:flex;align-items:center;gap:14px;min-width:0}.askitem>div{min-width:0;display:flex;flex-direction:column;gap:3px}
 .askitem .askq,.askitem .askhint{margin:0;padding:0}
 .askpic{flex:none;width:60px;height:60px;border-radius:13px;overflow:hidden}.askpic.round{border-radius:50%}.askpic img{display:block;width:100%;height:100%;object-fit:cover}
+/* The title gets the full width; the heart and add-to-playlist buttons sit on the artist's line (TV views have no buttons). */
+:host(:not(.display)) .titles{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:6px}
+:host(:not(.display)) .titles>*{grid-column:1/-1}:host(:not(.display)) .titles .ttl{display:contents}
+:host(:not(.display)) .titles .title{grid-column:1/-1;order:1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+:host(:not(.display)) .titles .artist{grid-column:1;order:2}:host(:not(.display)) .titles .ttlbtns{grid-column:2;order:3}:host(:not(.display)) .titles .nowcol{order:4}
+.titles .ttlbtns .favbtn{margin-top:0}
+@container maep (max-width:1100px){.titles .ttlbtns{gap:8px}.titles .ttlbtns .favbtn{width:46px;height:46px}.titles .ttlbtns .favbtn svg{width:24px;height:24px}}
 /* List view: the same tiles as rows (small cover, name, play button at the end). */
 .rowsbtn{padding:0 11px}.rowsbtn svg{color:inherit}
 .grid.asrows{grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:8px 14px}
@@ -4531,7 +4539,7 @@ const MAEP_ED_LABELS = {
   show_podcasts: 'Podcasts (and audiobooks)',
   show_search: 'Search',
   favorites: 'Show the favorite heart and Favorites filter',
-  add_to_playlist: 'Show the “Add to a playlist” plus',
+  add_to_playlist: 'Show the “Add to a playlist” button',
   power_buttons: 'Show power buttons on the Speakers screen',
   transcripts: 'Show the Transcript button for podcast episodes',
   fullscreen: 'Allow full screen',
@@ -4580,7 +4588,7 @@ const MAEP_ED_HELP = {
   entity: 'The speaker the card starts on.',
   show_podcasts: 'Shows by itself once Music Assistant has podcasts or audiobooks.',
   favorites: 'A heart on Now Playing marks the song or station as a Music Assistant favorite; library pages get a Favorites filter. Needs Music Assistant Queue Actions.',
-  add_to_playlist: 'A plus beside the heart on Now Playing adds the current song to one of your playlists. Needs Music Assistant Queue Actions.',
+  add_to_playlist: 'A button beside the heart on Now Playing adds the current song to one of your playlists. Needs Music Assistant Queue Actions.',
   power_buttons: 'Only for speakers with a power control set in Music Assistant (Settings → Players → the speaker), such as a receiver or TV.',
   transcripts: 'Appears in place of Lyrics for episodes that publish a transcript, and follows along like lyrics.',
   equalizer: 'Bass, mid and treble from Music Assistant, left of the volume icon. Needs Music Assistant Queue Actions.',
@@ -4916,8 +4924,8 @@ const MAEP_STRINGS = {
     'The card keeps checking and comes back by itself as soon as Music Assistant is running again.': 'Sobald Music Assistant wieder läuft, geht es hier von selbst weiter.',
     'Add to a playlist': 'Zu einer Playlist hinzufügen', 'Add “{0}” to which playlist?': 'Zu welcher Playlist soll „{0}“ hinzugefügt werden?', 'New playlist': 'Neue Playlist',
     'Adding “{0}” to “{1}”': '„{0}“ wird zu „{1}“ hinzugefügt', 'Couldn’t add the song: {0}': 'Der Song konnte nicht hinzugefügt werden: {0}',
-    'Show the “Add to a playlist” plus': 'Plus für „Zu einer Playlist hinzufügen“ zeigen',
-    'A plus beside the heart on Now Playing adds the current song to one of your playlists. Needs Music Assistant Queue Actions.': 'Mit dem Plus neben dem Herz auf „Läuft gerade“ kommt der aktuelle Song in eine deiner Playlists. Benötigt Music Assistant Queue Actions.',
+    'Show the “Add to a playlist” button': 'Taste „Zu einer Playlist hinzufügen“ zeigen',
+    'A button beside the heart on Now Playing adds the current song to one of your playlists. Needs Music Assistant Queue Actions.': 'Mit der Taste neben dem Herz auf „Läuft gerade“ kommt der aktuelle Song in eine deiner Playlists. Benötigt Music Assistant Queue Actions.',
     'Cancel': 'Abbrechen', 'OK': 'OK', 'Added to favorites': 'Zu Favoriten hinzugefügt', 'Removed from favorites': 'Aus Favoriten entfernt',
     'Couldn’t change the favorite: {0}': 'Favorit konnte nicht geändert werden: {0}',
     // play problems

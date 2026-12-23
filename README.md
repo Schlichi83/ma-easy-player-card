@@ -41,13 +41,14 @@ A big one again, with a lot of it from @Schlichi83. Thank you!
 - **Tiles or a list.** A button at the top of Artists, Albums, Playlists, Radio and Audiobooks switches between big tiles and a compact list.
 - **Speakers page.** Speakers with music show their cover, play/pause and volume, so you can change them without selecting them first. Tap a speaker to select it. Thanks to @Schlichi83 (#18).
 - **Up next:** drag a song by its grip to move it, swipe it left and tap **Remove** to take it out (or set `swipe_remove: instant` to skip the tap). Thanks to @Schlichi83 (#18).
-- **Add to a playlist.** The plus beside the heart puts the current song into one of your playlists, or a new one. Thanks to @Schlichi83 (#18).
+- **Add to a playlist.** The list icon beside the heart puts the current song into one of your playlists, or a new one. Thanks to @Schlichi83 (#18).
 - **Collect songs for later.** With nothing playing, Add to queue and Play next put songs into Up next without starting them; press Play when you're ready. Thanks to @Schlichi83 (#18).
 - **Audiobooks** have their own page to continue listening or start over, and the ones you started are at the top. Thanks to @Schlichi83 (#18).
 - **Covers over https.** Playlist and local-file covers that stayed colored tiles on an https dashboard now show, through Home Assistant (needs `mass_queue`). Thanks to @Schlichi83 (#18).
 - **The menu stays in view.** On phones the menu row stays at the top while you scroll, and tapping a menu button takes you to the top of that page. On dashboards that let the card grow, long lists now scroll inside the card.
 - **Back keeps your place.** Going back from an artist or album page returns to the same spot in the list.
 - **TV and wall views (`display_only`):** the album art is back to its full size (it had shrunk since 2.12.1), and the song title and progress bar sit at the bottom beside it.
+- **Long song titles** get the full width on Now Playing; the heart and add-to-playlist buttons moved to the artist's line.
 - **Fix: one-tap groups can be deleted on wall tablets.** Long-press a saved group; the question now shows inside the card, because kiosk browsers don't always show the browser's own box.
 - **Also:** a clear notice when Music Assistant can't be reached, and square playlist tiles (`playlist_tiles: square`). Thanks to @Schlichi83 (#18).
 
@@ -232,7 +233,7 @@ All of these need Music Assistant Queue Actions (`mass_queue`), except LIVE, Pla
 - **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
 - **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
 - **Favorites:** a heart beside the title marks the song or station as a Music Assistant favorite
-- **Add to a playlist:** the plus beside the heart puts the current song into one of your playlists, or a new one
+- **Add to a playlist:** the list icon beside the heart puts the current song into one of your playlists, or a new one
 - **Tells you when Music Assistant is down:** a notice replaces the page, and the card comes back by itself
 - **Podcasts and audiobooks:** Back 10 / Ahead 30 buttons, and a **Transcript** for episodes that publish one
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
@@ -433,7 +434,7 @@ include:
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `favorites` | boolean | `true` | Shows the heart beside the title on Now Playing and the **Favorites** button on the library pages. Needs `mass_queue`. |
-| `add_to_playlist` | boolean | `true` | Shows the plus beside the heart on Now Playing that adds the current song to one of your playlists (those Music Assistant can edit) or a new one. Needs `mass_queue`. |
+| `add_to_playlist` | boolean | `true` | Shows the list icon beside the heart on Now Playing that adds the current song to one of your playlists (those Music Assistant can edit) or a new one. Needs `mass_queue`. |
 | `power_buttons` | boolean | `true` | Shows a power button on the Speakers screen for speakers with a power control in Music Assistant. Needs `mass_queue`. |
 | `show_podcasts` | boolean | auto | The **Podcasts** menu button shows by itself once Music Assistant has podcasts or audiobooks. `false` hides it; `true` shows it even before. Needs `mass_queue`. |
 | `transcripts` | boolean | `true` | Shows the **Transcript** button for podcast episodes that publish one. On `display_only` views a transcript shows while `lyrics_entity` is on. |
